@@ -529,16 +529,19 @@ a lull follows, where a strong wind still breaks whitecaps on the smaller waves;
 buoy ride them. The sets keep the sea's height on average, so the cap is as rough as before and a
 low reading as calm. The cloud, the rain and the lightning keep the onsets the table gives them.
 
-The hour never changes the weather, only its light. The cumulus are lit face by face, as real ones
-are: by day their tops and sunward sides stand bright over flat grey bases; as the sun gets low
-they turn to dark bodies with bright rims, and after sunset they stand dark against the afterglow.
-Night only darkens the weather: the moon and the stars show only through gaps in the cloud, a
-town's glow out of sight lights the undersides of a low deck, and lightning lights the cloud from
-inside. A reading past the cap is the cap. Critical counts only where it stands more than 1.5
-points clear of the cap, as the ring draws it; on the tiers where it does not, the storm builds
-from the third quarter point straight to the cap. Only the percent sets the weather: over pace the
-ring shakes as on the glass, and the sky says nothing of it, since a fast burn at 9% is the ring's
-to say and not a storm.
+The hour never changes the weather, only its light. The cumulus are of many sizes, the big ones
+built up in towers from a broader body, their edges broken into lobes and their bases flat. A few
+stand apart in a light sky; as the cloud builds they gather into groups with clear sky between
+them, in which the big neighbours merge into banks of heads rising from one level base, tallest in
+the middle, the smaller clouds round them. They are lit face by face, as real ones are: by day
+their tops and sunward sides stand bright over grey bases; as the sun gets low they turn to dark
+bodies with bright rims, and after sunset they stand dark against the afterglow. Night only darkens
+the weather: the moon and the stars show only through gaps in the cloud, a town's glow out of sight
+lights the undersides of a low deck, and lightning lights the cloud from inside. A reading past the
+cap is the cap. Critical counts only where it stands more than 1.5 points clear of the cap, as the
+ring draws it; on the tiers where it does not, the storm builds from the third quarter point
+straight to the cap. Only the percent sets the weather: over pace the ring shakes as on the glass,
+and the sky says nothing of it, since a fast burn at 9% is the ring's to say and not a storm.
 
 **No change happens at once.** Nothing in the view follows a reading directly. The scene keeps its
 own reading, which eases after the real one: it gathers way, then settles, half of any step in
@@ -567,17 +570,23 @@ lays them; the sea is never swapped for another.
   roll. Nothing fills, empties or travels; after three days at 60% it is the same broken sky and
   fresh breeze as after three minutes. Only the sun, the moon and the stars move, as the real ones
   do.
-- **The drops on the glass are the size real ones are, and none vanishes.** A drop beads only
-  until it is heavy enough to run, a few millimetres across, as water does on an upright pane; then
-  it runs down, taking up the drops in its path and leaving a trail of small ones. A runner wanders
-  as it goes, more as it gathers water and speed, keeps to the wet path an earlier one left, and
-  joins any runner it touches, so a heavy rain streams down the glass in a few winding rivulets,
-  more of them low on the pane, between crowded beads that each bend the view inside a dark rim. In
-  a storm a wet path lasts only seconds, so the streams are runners with short trails and none
-  holds one place on the pane for long. Every drop leaves in a way the eye can follow: it runs down,
-  a runner sweeps it up, it slides off the bottom edge, or, once the rain stops, it dries where it
-  is, flattening and then shrinking over ten to twenty seconds, the finest droplets as well as the
-  beads, so the pane is dry in a minute or so.
+- **The drops on the glass are the size real ones are, and none vanishes.** The pane is drawn as
+  if it stood a quarter of a metre from the eye, so on a laptop's screen a drop shows at about its
+  real size. A drop beads only until it is heavy enough to run, a few millimetres across, as water
+  does on an upright pane; then it runs down, taking up the drops in its path and leaving a trail
+  of small ones. A runner wanders as it goes, more as it gathers water and speed, keeps to the wet
+  path an earlier one left, and joins any runner it touches, so a heavy rain streams down the glass
+  in a few winding rivulets, more of them low on the pane, between crowded beads, each a small lens
+  that holds the view upside down inside a thin dark rim. In a storm the lower part of the pane
+  streams in a few broad sheets of water with ragged edges, the beads above them: the water runs
+  down them, swaying the view behind them a little, never shaking it, and their edges creep and
+  catch the light of the sky above; elsewhere a wet path lasts only seconds, so the runners leave
+  short trails and none holds one place on the pane for long. No water on the pane hides the
+  lighthouse's lamp: no bead settles on it, a runner heading for it passes round it and the sheets
+  thin over it, so through the storm it still shows as a point of its colour. Every drop leaves in
+  a way the eye can follow: it runs down, a runner sweeps it up, it slides off the bottom edge, or,
+  once the rain stops, it dries where it is, flattening and then shrinking over ten to twenty
+  seconds, the finest droplets as well as the beads, so the pane is dry in a minute or so.
 - **What reads the reading wears the accent; every word is white.** The words, the rules and the
   buttons are white at every reading. The arc reads the ladder the glass reads, the accent ramp:
   teal below the warning floor, amber deepening to crimson across the band, the grey-blue with no

@@ -130,7 +130,7 @@ WX.pass((function () {
   const LK = (k, v) => { /*@lab*/ const q = new URLSearchParams(location.search).get("p.cld." + k); if (q !== null && q !== "") v = +q; /*@end*/ return (+v).toFixed(4); };
   /*@lab*/ WX.param("cld.amb", CK[0], 0, 4, 0.05, "sky"); WX.param("cld.arch", CK[1], 0, 4, 0.05, "sky");
   WX.param("cld.deep", CK[2], 0, 4, 0.05, "sky"); WX.param("cld.powder", CK[3], 0, 2, 0.05, "sky");
-  WX.param("cld.dbg", 0, 0, 6, 1, "sky"); WX.param("sky.under", 1, 0, 2, 0.05, "sky"); WX.param("sky.cut", 0, 0, 31, 1, "sky");
+  WX.param("cld.dbg", 0, 0, 9, 1, "sky"); WX.param("sky.under", 1, 0, 2, 0.05, "sky"); WX.param("sky.cut", 0, 0, 31, 1, "sky");
   WX.param("cld.turret", CS[0], 0, 4, 0.05, "sky"); WX.param("cld.billow", CS[1], 0, 4, 0.05, "sky"); WX.param("cld.ramp", CS[2], 0.1, 4, 0.05, "sky"); WX.param("cld.shelf", CS[3], 0, 2, 0.05, "sky"); /*@end*/
 
   /* uOne = 1 and uOct: loop bounds from uniforms, so a compiler cannot unroll the 27 cells of every Worley
@@ -254,7 +254,19 @@ WX.pass((function () {
       /* the base rounds up toward the rim: flat under the inner two thirds of a cumulus, closed at its edge */
       /* [r9] a cumulus' base is flat out to its last fifth (rim^3, was rim^2: a lens under every cloud, the cotton look) */
       /* (the rim's power by products, not pow(): cldBase runs at every step and cone tap, the storm's too) */
+      /* [A1 r10] (the round-10 terms are written for fair weather only: CLD_R8, the decks' and the storm's program, compiles round 9's
+         lines to the instruction) */
+      #if CLD_R8
       float rim = 1. - top / max(pk, 1e-3), r2 = rim * rim, bot = .3 * pk * mix(r2, r2 * rim, cldCu(w)) * (1. - w.a);
+      #else
+      /* [A r10c] ONE BASE UNDER A MERGED CLOUD (REVIEW-10b A2: a merged cluster seen low showed its clouds' flat bases as three or four
+         stacked shelves, a pagoda): the rim above is measured against the peak of the cloud a column belongs to, so under the saddle
+         between two merged clouds (and under the mound between a big cloud's towers) the base rose as at a cloud's edge, each member a
+         plate of its own. A cumulus' base is the condensation level wherever the cloud above it is deep; it rounds up only where the
+         column is shallow in metres, its outer rim: the rim against min(peak, bp0 km) */
+      float cuB = cldCu(w), rim = 1. - top / max(pk, 1e-3), rimB = mix(rim, max(1. - top / max(min(pk, ${LK("bp0", .4)}), 1e-3), 0.), cuB * ${LK("obs", 1)});
+      float bot = .3 * pk * mix(rim * rim, rimB * rimB * rimB * ${LK("bcv", .4)}, cuB) * (1. - w.a);
+      #endif
       float ampT = min(.3, .35 * pk) * (.25 + .75 * hn) * mix(1., .55, w.a) * uCS.x;
       /* a deck's base hangs in rounded lumps (the base volume's 1.75 and .87 km octaves, up to 300 m), shredded
          into scud by the inverted billows below it */
@@ -316,9 +328,35 @@ WX.pass((function () {
         if (cu > 0. && lod < -3.) hf += (textureLod(uDetail, cldDetUV(dp) * 16., 0.).g - .714) * 8. * ${LK("o5w", .25)} * cu * wxSat(-3. - lod);
       }
       /* billows on the tops, wisps toward the base (Nubis: the detail inverted low down) */
+      /* [r10f] AT NIGHT A CUMULUS' BASE IS ROUND 9'S AGAIN, wispy and soft (REVIEW-10 A3: moonlit bodies .92 of the sky against round 9's
+         1.54, their silver rims thin even outlines round dark shapes): A1's crisp opaque base (no translucent skirt at a grazing angle by
+         day, no pale plates at dusk) left a moonlit base no thin margin for the moon's forward light; from a sun 7.5 deg under the
+         horizon (none at the dusk and blue-hour views, -4 to -7 deg, nor at the user's 17:50) to 12.7 deg its wisps .7 and its ramp 60 m
+         again. (0 in the decks' and storm's program) */
+      #if CLD_R8
+      hf = mix(-hf, hf, smoothstep(.04, .3, hn));
+      float amp = (.07 * mix(1., .7, cu) + .2 * hn) * min(1., s.top * 4.) * mix(1., .6, s.w.a) * uCS.y;
+      #else
+      float nbW = ${LK("nbs", 1)} * cu * smoothstep(-.13, -.22, uSun.y);
+      float hfR = hf;
       hf = mix(-hf, hf, smoothstep(.04, .3, hn));
       /* [r9] (a cumulus' base wisps at .7: they rounded its flat base off) */
-      float amp = (.07 * mix(1., ${LK("bws", .7)}, cu) + .2 * hn) * min(1., s.top * 4.) * mix(1., .6, s.w.a) * uCS.y;
+      float amp = (.07 * mix(1., mix(${LK("bws", .35)}, .7, nbW), cu) + .2 * mix(hn, sqrt(hn) * smoothstep(.05, .2, hn), ${LK("wlr", 1)} * cu)) * min(1., s.top * 4.) * mix(1., .6, s.w.a) * uCS.y;
+      float carve = 0.;
+      /* [A1 r10] THE OUTER PART OF A CUMULUS IS CARVED BY ITS BILLOWS (REVIEW-9b A1: a near cloud's outline overhead was the weather
+         map's footprint, its 122 m texels ~70 px at 2.5 km: straight sides, slabs and loaves at 1:1). Where the column's top is low
+         under its cloud's peak (the outer part of the footprint) the detail volume's lobes (110-440 m) eat in between them: bays
+         and lobes far finer than the map, inside the footprint only. And a small cloud (a peak under ~.2 km: fractus, the smallest
+         humilis) is torn by its billows rather than drawn as a smooth lens */
+      if (cu > 0.) {
+        float pkE = max(max(s.w.b, s.w.r) * max(uWx0.w - uWx0.z, .2), .02), rimE = 1. - s.top / pkE;
+        carve = cu * smoothstep(${LK("ec0", .45)}, ${LK("ec1", .85)}, rimE) * ${LK("ecv", .15)} * wxSat(.55 - .45 * hfR);
+        /* [A r10c] (and not into the base where the column is deep: the carve under a saddle lifted the base there by a third of its depth,
+           a groove between the merged clouds' bases; their outer rim keeps its lobed outline) */
+        carve *= mix(smoothstep(.04, .25, hn), 1., max(smoothstep(.3, .7, 1. - s.top / min(pkE, ${LK("bp0", .4)})), 1. - ${LK("obs", 1)}));
+        amp *= 1. + ${LK("frt", 1.5)} * cu * (1. - smoothstep(.08, .22, pkE));
+      }
+      #endif
       /* [round 3] a rain deck's base and its scud are torn: twice the billows' reach there (the base read airbrushed) */
       amp *= 1. + uA1.z * s.w.a * (1. - smoothstep(.05, .3, s.z));
       /* [round 5] where a deck thins toward a gap it frays (REVIEW-4 #3: a hard-edged blue hole at 66-70 %, its rim a smooth
@@ -326,7 +364,11 @@ WX.pass((function () {
       /* [round 6] .5 (was 1.5): the torn thin parts drew jagged crease lines that a sun behind the deck lit as veins (REVIEW-5 #2);
          the soft seams (the weather map) now keep the gaps from reading as hard holes */
       amp *= 1. + ${LK("rfr", .5)} * s.w.a * (1. - smoothstep(.08, .4, s.top));
+      #if CLD_R8
       float f2 = s.f + hf * amp;
+      #else
+      float f2 = s.f + hf * amp - carve;
+      #endif
       cldDepth = f2; cldHf = hf;
       /* the density ramp at the surface: 10-20 m on a cumulus' billowed sides and tops (crisp, as the photographs
          show them), 100 m at its base and on a deck (soft, wispy), never under 1.5 pixels; denser and thinner
@@ -336,7 +378,11 @@ WX.pass((function () {
          broad glow with wisps, as a sun behind nimbostratus shows (ref/sky/ns-hockenheim5). The storm keeps 100 m */
       float rk = smoothstep(.6, .72, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w));
       /* [r9] a cumulus' base 60 m (100), its billowed tops 8 m (14: at 1-2 km a 14 m ramp is 10 px of airbrush) */
-      float ramp = mix(mix(mix(.1, ${LK("brp", .06)}, cu), mix(.014, ${LK("rpt", .008)}, cu), smoothstep(.12, .5, hn)), mix(.1, .22, rk * (1. - smoothstep(.1, .4, hn))) * (1. + rk), s.w.a);
+      #if CLD_R8
+      float ramp = mix(mix(mix(.1, ${LK("brp", .035)}, cu), mix(.014, ${LK("rpt", .008)}, cu), smoothstep(.12, .5, hn)), mix(.1, .22, rk * (1. - smoothstep(.1, .4, hn))) * (1. + rk), s.w.a);
+      #else
+      float ramp = mix(mix(mix(.1, mix(${LK("brp", .035)}, .06, nbW), cu), mix(.014, ${LK("rpt", .008)}, cu), smoothstep(.12, .5, hn)), mix(.1, .22, rk * (1. - smoothstep(.1, .4, hn))) * (1. + rk), s.w.a);
+      #endif
       float d = wxSat(f2 / (max(ramp, cldFoot * 1.5) * uCS.z));
       /* [round 6] SMALL CUMULUS ARE OPTICALLY THICK (REVIEW-5 #1, cotton puffs): a humilis 100-400 m deep came out translucent
          (an optical depth of ~5-10 across it, cld.dbg=4), so a low sun behind it lit its whole body through the forward lobe
@@ -364,7 +410,9 @@ WX.pass((function () {
     }`;
 
   /* [round 3] the density field as a library, for the sky composite's flash volume (sky.js) */
-  WX.lib("cldfield", FIELD);
+  /* [r10f] as the decks' and the storm's program (CLD_R8): a flash only lights a storm's deck, where every fair-weather term weighs 0,
+     so the composite need not carry the fair-weather code */
+  WX.lib("cldfield", "#define CLD_R8 1\n" + FIELD);
 
   const TRACE = FIELD + `
     const vec3 CLD_CONE[7] = vec3[7](vec3(0.), vec3(.5, -.3, .2), vec3(-.4, .4, -.3), vec3(.2, .3, -.6), vec3(-.6, -.2, .4), vec3(.3, -.5, -.3), vec3(0.));
@@ -469,7 +517,7 @@ WX.pass((function () {
         return;
       }
       /*@lab*/ if (uDbg > 4.5 && uDbg < 5.5) { oL = vec4(wxGuard(L), T); oZ = vec4(1., 0., 0., 1.); return; }
-      if (uDbg > 5.5) { L = vec3(0.); T = 1.; } /*@end*/
+      if (uDbg > 5.5 && uDbg < 7.5) { L = vec3(0.); T = 1.; } /*@end*/
       /* ── the cloud march (render.md 6.5): coarse steps through empty air, fine ones inside cloud ── */
       float tTop = cldSphFar(r0, rd.y, R_G + uWx0.w + .2);
       float tIn = max(tB, 0.), tOut = min(tTop, tIn + 60.);
@@ -599,6 +647,23 @@ WX.pass((function () {
             od += (k < 3 && !far && db > 0. ? cldFull(ls, lq, lodB, true) * .8 : db * .5) * sl * sig;
             sl *= 1.9;
           }
+          #if !CLD_R8
+          /* [A r10c fix] UNDER A SUN BELOW ~2 DEG ITS LIGHT SKIMS THE LAYER FOR TENS OF KM (REVIEW-10c A1: a group seen end-on toward the low
+             sun stood over stacked shelves, the lower clouds' tops and rims lit as brightly as the tallest tower's): a point a few hundred
+             metres over the base takes the sun only past every cloud toward it within h / tan(elevation), 30 km at .5 deg, while the cone
+             reaches 2 km and the shadow map, its light clamped at 2 deg, reads its mean there. Three more taps along the cone (to ~14 km,
+             the cheap density) fade in under ~2.5 deg: the lower clouds of a group fall into the shadow of the ones toward the sun, the
+             tallest towers keep their rims. Cumulus only; none by day (from 2.6 deg) */
+          float wLo = ${LK("lcx", 1)} * cuW * (1. - smoothstep(.02, .045, Lk.y));
+          if (wLo > 0. && !far && od < 6.) {
+            for (int k = 0; k < uNRain; k++) {
+              if (k >= 3) break;
+              lq += LkC * sl;
+              od += cldBase(lq, lodB + 1., ls) * .5 * sl * sig * wLo;
+              sl *= 1.9;
+            }
+          }
+          #endif
           /* Nubis 2017's in-scatter probability: light that has scattered many times builds up in the dense
              cores and toward the tops, not in the thin crevices between billows or at the base. Applied to the
              multiple-scattering octaves only, so the thin edges keep their single-scattered silver lining:
@@ -698,7 +763,11 @@ WX.pass((function () {
           float TdS = 1. / (1. + mix(.05, .22, smoothstep(-.2, .6, cosA)) * (sunKey ? od * mix(1., ${LK("ads", 2)} * (1. + ${LK("adk", 1.5)} * kDk), cuW) : above * sig * .7));
           /* [r9] AND THROUGH A CLOUD'S THIN PARTS IT SCATTERS FORWARD (at dusk the thin edges of a cloud before the afterglow glow
              as its silver lining did; the arch lit only the body, evenly, and a cloud against it was a flat cut-out) */
-          vec3 archL = arch * (TdS * (.75 + .35 * (.5 + .5 * cosA)) + ${LK("afw", 1)} * mix(1., ${LK("afd", 0)}, kDk) * exp(-.3 * od) * wxHG(cosA, .55) * 12.566 * cuW) * (1. + 1.6 * dusk) * uCK.y;
+          /* [A r10c] (A1's adb, the dusk boost off on a cumulus' body, is gone with the violet dome it answered: the arch was magenta (hue 281,
+             twice the ambient on a dusk body); with the band-averaged ozone it is the blue of the sky round it (226 deg), and its boost lights a
+             dusk body's walls blue-grey again, as round 9's did: bodies .10 -> .13 of the sky at sun -7, more relief) */
+          vec3 archL = arch * (TdS * (.75 + .35 * (.5 + .5 * cosA)) + ${LK("afw", 1)} * mix(1., ${LK("afd", 0)}, kDk) * exp(-.3 * od) * wxHG(cosA, .55) * 12.566 * cuW) * (1. + 1.6 * dusk
+            ) * uCK.y;
           /* [r9] and by the side it faces (the arch is a broad glow 0-30 deg over the sun's azimuth, a wrapped cosine about ~15 deg up:
              2x for the faces that see it, .35x for a base or a wall turned away (the glow's flanks), so before the afterglow a cloud
              is a dark body lit at its tops and sunward edges; round 9's first try, 1 + .6 cos, lit every base: an overhead cloud at
@@ -710,12 +779,33 @@ WX.pass((function () {
              between two (hf < 0: hemmed in); the sky's and the arch's light take it, so each bubble has a lit crown and a shaded crease.
              It moves with the cloud's own fields (no screen-space or per-frame term) */
           amb *= mix(1., ${LK("cvf", .4)} + (1. - ${LK("cvf", .4)}) * smoothstep(-1.4, 1.2, hfS), ${LK("cav", 1)} * cuW * (1. - wxSat(depS * 5.)));
+          /* [A1 r10] A CUMULUS' BASE IS MOTTLED (REVIEW-9b A1: a near cloud's underside a smooth uniform slab): thicker and thinner cloud
+             over it, and the wisps under it, give its underside darker and lighter patches a few hundred metres across; the base volume's
+             mid octaves (.44-.87 km, ~N(0, 1)), +-bmt stops, over its lowest ~200 m */
+          #if !CLD_R8
+          amb *= mix(1., exp2(${LK("bmt", .35)} * clamp(cs.mt, -2., 2.)), cuW * (1. - smoothstep(.05, .25, cs.z)));
+          #endif
           /* [r9f] A CLOUD'S THIN EDGES GLOW WITH THE SKY BEHIND THEM (REVIEW-9 A2: the dusk bodies one tone, the rims dim and violet):
              from sunset on, the light that reaches a thin edge from behind it, scattered forward, is the sky's own along the ray
              (orange before the glow, violet higher), not the twilight arch's mean; an edge with little behind it matches the sky
              there and fades into it, the thick body stays dark. The cone's depth toward the glow is the path behind the sample where
              we look toward the glow, and the forward lobe (cosA) keeps it there */
-          if (kDk * cuW > 0.) amb += wxSky(rd) * (${LK("fsk", .5)} * kDk * cuW * exp(-1.5 * od) * smoothstep(.5, .95, cosA));
+          /* [A1 r10] BUT NOT A BASE (REVIEW-9b A3: at dusk the undersides read as pale plates under dark masses; with fsk 0 they are as dark
+             as the bodies, A1's out/pl). The cone toward the glow leaves a base point nearly level, ~15 deg up, through the base's thin
+             lowest tens of metres, so its depth was small and the base took the sky's own colour; but a ray that enters a cloud through
+             its base looks up into the whole body, which is not a thin edge. Faces turned down (by the entry's normal) and the lowest
+             tenth of a cloud's height take none of it; the rims and the walls' thin edges keep it */
+          #if !CLD_R8
+          /* [A r10c fix] AFTER SUNSET A CUMULUS' SKY LIGHT IS SLATE, NOT THE ZENITH'S NAVY (REVIEW-10c A3: dusk and blue-hour bodies inky navy,
+             saturation .52-.56 where ss-baltic's slate is .34): AMBIENT's dome is 32 directions from 20 deg up, so the light on a wall
+             took the high sky's deep blue (k30: its high third .47 saturated, its low third .25), while a wall sees the low sky most, paler
+             and mixed with the afterglow's orange. From the sun's setting (0 to -2.9 deg) to the end of nautical twilight (-6 to -12 deg, as the
+             arch) a cumulus' ambient goes dss of the way to its own grey; the night keeps its own; the thin edges' glow below keeps the sky's colour
+             along the ray */
+          amb = mix(amb, vec3(dot(amb, vec3(.2126, .7152, .0722))), ${LK("dss", .5)} * cuW * smoothstep(0., -.05, uSun.y) * smoothstep(-.21, -.1, uSun.y));
+          #endif
+          if (kDk * cuW > 0.) amb += wxSky(rd) * (${LK("fsk", .5)} * kDk * cuW * exp(-1.5 * od) * smoothstep(.5, .95, cosA)
+            * mix(1., smoothstep(.02, .12, hnL) * (1. - nW * smoothstep(.3, .8, -nS.y)), ${LK("fsb", 1)}));
           /* [round 4] AT SUNSET (sun 0-3 deg) a cumulus is lit from below and the side by the reddened sun, and the sky dome
              fills its body evenly: the dome's share at .7 lets the sun's own gradient show (orange undersides, greyer
              bodies) where the flat fill made uniform salmon puffs (REVIEW-3 #8, d and x02) */
@@ -777,8 +867,21 @@ WX.pass((function () {
              and the wisps hanging from it caught the grazing light and lit the whole puff pink from below; toward the sun the
              lowest 5-45 % of its height takes the key light only at its top (the rims and the sunward sides keep theirs) */
           float kLow = ${LK("kbs", 1)} * (1. - smoothstep(.03, .15, Lk.y)) * (1. - w.a) * (1. - smoothstep(-.2, .6, -cosT + .6));
+          #if CLD_R8
           vec3 S = key * ms * powder * mK * mix(1., smoothstep(.05, .45, hnL), kLow) + amb;
-          /*@lab*/ if (uDbg > .5 && uDbg < 4.5) S = uDbg < 1.5 ? key * ms * powder : uDbg < 2.5 ? amb - archL : uDbg < 3.5 ? archL : vec3(hnL, dep, exp(-.1 * od)) * 2e-2 * uExpo.x; /*@end*/
+          #else
+          /* [A r10c fix] AND UNDER A SUN BELOW ~1.5 DEG THE WHOLE FIELD'S BASE LEVEL IS IN THE SHADOW OF ITS OTHER CLOUDS (REVIEW-10c A1: a group
+             seen end-on toward the low sun stood over three stacked shelves, each lit along its lower edge): a cumulus' bases share one
+             level, and a sun .5 deg up reaches a point 50 m over it only past every cloud within ~30 km toward it at that level. The lowest
+             5-45 % above, measured against the column's own top, left the sunward rim of every base lit (a shallow column there: its lowest
+             tens of metres were "high" in it), and seen from below that rim is each shelf's lower edge. Measured against at least kbr km,
+             the rim's base takes the key light only from kbr * .05-.45 up */
+          float hnK = wxSat(cs.z / max(cs.top, max(${LK("kbr", .25)} * cuW * (1. - smoothstep(.012, .035, Lk.y)), .05)));
+          vec3 S = key * ms * powder * mK * mix(1., smoothstep(.05, .45, hnK), kLow) + amb;
+          #endif
+          /*@lab*/ if (uDbg > .5 && uDbg < 4.5) S = uDbg < 1.5 ? key * ms * powder : uDbg < 2.5 ? amb - archL : uDbg < 3.5 ? archL : vec3(hnL, dep, exp(-.1 * od)) * 2e-2 * uExpo.x;
+          if (uDbg > 7.5) S = uDbg < 8.5 ? S - amb : amb;   // [A r10c fix] 8: the key light as it lights the cloud (kLow in), 9: the whole ambient
+          if (uDbg > 6.5 && uDbg < 7.5) S = vec3(max(cs.z, 0.), t * .02, cs.top);   // [A r10c] the surface's height over the base, its distance / 50, the column's top (km): view=CLOUD /*@end*/
           float e = exp(-st * dt);
           vec3 Si = S * (1. - e) * .98;
           Lc += Tc * Si;
@@ -795,8 +898,9 @@ WX.pass((function () {
          the AP's coarse froxels leave lit. The in-scatter in front of a cumulus toward the sun is cut by up to aps; the clear sky round
          it keeps its glow, so the bodies stand dark against it */
       #if !CLD_R8
-      if (sunKey && Tc < .999) ap.rgb *= 1. - ${LK("aps", .8)} * cuMax * (1. - smoothstep(.02, .09, Lk.y)) * smoothstep(.3, .9, cosT) * (1. - Tc);
+      if (sunKey && Tc < .999) ap.rgb *= 1. - ${LK("aps", .95)} * cuMax * (1. - smoothstep(.02, .09, Lk.y)) * smoothstep(${LK("apc", -.2)}, .9, cosT) * (1. - Tc);
       #endif
+      /*@lab*/ if (uDbg > 6.5 && uDbg < 7.5) ap = vec4(0., 0., 0., 1.); /*@end*/
       /* in front of the cloud the sky's own in-scatter stays; the cloud hides what is behind it */
       vec3 Lout = Lc * ap.a + ap.rgb * (1. - Tc);
       L += T * Lout; T *= Tc;
@@ -905,11 +1009,32 @@ WX.pass((function () {
            within 0.3 deg, so the waves stay periodic in the tile). Read once per cloud, at its centre (cen, tile uv): a cloud is
            kept whole or left out, never cut by the pattern. 1 in a group or on a street, toward 0 in a lane */
         float wmOrg(vec2 cen) {
-          float g = wmVn(cen * 8., 8.) * .6 + wmVn(cen * 16. + 3.7, 16.) * .4;
+          /* [r10f] THE GROUPS ARE TWICE AS LARGE AND THE LANES WIDER (REVIEW-10 A1: at viewing size one population of separate heaps spread
+             evenly, one cloud per lattice cell): the value noise at 4 and 8 per tile (16 and 8 km, was 8 and 4), its threshold higher
+             (ogl / ogh), so a fair sky is a few groups of merged cumulus with clear sky between them, as the photographs organise it */
+          float gs = ${LK("ogs", .5)}, f1 = floor(8. * gs + .5), f2 = floor(16. * gs + .5), oo = ${LK("ogo", .3)};
+          float g = wmVn(cen * f1 + vec2(oo, oo * .61), f1) * .6 + wmVn(cen * f2 + vec2(3.7 + oo * 1.7, 3.7 - oo), f2) * .4;
+          /* [A1 r10] and in clumps ~2 km across inside the groups (REVIEW-9b A1: evenly spread): the lattice spaces its clouds more evenly
+             than chance would; a finer noise leaves some cells empty and fills their neighbours, so the clouds come in twos and threes */
+          g = g * (1. - .4 * ${LK("clp", 1)}) + .4 * ${LK("clp", 1)} * wmVn(cen * 32. + 9.1, 32.);
           float ph = (wmVn(cen * 3. + 1.3, 3.) - .5) * 9.;
           float st = .5 + .5 * cos(6.2831853 * dot(cen, vec2(8., 12.)) + ph);
           float sw = smoothstep(.3, .7, wmVn(cen * 2. + 7.1, 2.)) * ${LK("str", .4)};
-          return smoothstep(.22, .72, mix(g, .35 * g + .65 * st, sw));
+          /* [A r10c] (the threshold .44-.62, was .42-.6: the lanes a little wider, the day cover back toward round 9's at the same reading,
+             the groups kept; REVIEW-10b: 28-39 % more cloud by day than round 9)
+             [A r10c fix] (.40-.58: with only the big generation widening in a group (below) a group's clouds take less of it, and the lanes
+             a little narrower give it back: the box over the cove at the default scene noon 40 % .392 -> .370, golden 50 % .45 -> .433, dusk
+             30 % .297 -> .281 (round 9 .35 / .37 / .27; at .44-.62 with the unwidened clouds .246 / .287 / .207); the central group at sunset
+             one broad cumulus on one base over a row of far heaps) */
+          return smoothstep(${LK("ogl", .40)}, ${LK("ogh", .58)}, mix(g, .35 * g + .65 * st, sw));
+        }
+        /* [r10f] a smooth maximum (k in the map's units), the plain one where either side is 0 (k fades with the lower side, so a cloud's
+           outline does not move and no column outside a cloud is raised) */
+        float wmSmax(float a, float b, float k) {
+          if (k <= 0.) return max(a, b);
+          float kk = k * smoothstep(0., k, min(a, b));
+          float h = kk > 0. ? max(kk - abs(a - b), 0.) / kk : 0.;
+          return max(a, b) + h * h * kk * .25;
         }
         void main() {
           vec2 uv = gl_FragCoord.xy / 512.;
@@ -926,20 +1051,36 @@ WX.pass((function () {
              A cloud exists once the cover passes its own rank, and grows from a third of its size to all of it
              over the next .2 of cover, so a rising reading never pops one into being; every term rises with the
              cover, so more reading never takes a cloud away */
-          float cu = 0., cuPk = 0.;
+          float cu = 0., cuPk = 0., cuW = 0., cuWP = 0.;
           /* [round 3] where stratocumulus spreads (about 50-85 %) the cumulus stay flat (humilis, fractus): tall ones
              there read as heavy blobs next to the golden photographs' thin broken clouds */
           float scW0 = smoothstep(.42, .52, cov) * (1. - smoothstep(.84, .93, cov));
           /* [r9f] (fair weather's cumulus .8 of their height there, not .55: with the fix's flatter humilis and towering big ones the
              flattening from 40 to 55 % took 8 points of the 5-12 deg band's cover away (cloudfrac.js: .57 -> .49), a cover that fell as
              the reading rose; the decks keep .55) */
-          float tall = mix(.45, .9, smoothstep(.1, .65, cov)) * mix(1., mix(.55, ${LK("scf", .8)}, 1. - smoothstep(.62, .8, cov)), scW0);
+          /* [A1 r10] (.95, was .8: with the taller small humilis the 5-12 deg band's cover fell .001 from 40 to 45 %, cloudfrac.js) */
+          float tall = mix(.45, .9, smoothstep(.1, .65, cov)) * mix(1., mix(.55, ${LK("scf", .95)}, 1. - smoothstep(.62, .8, cov)), scW0);
           /* [r9f] the clouds' new shapes and organisation (below) are fair weather's, as cldCu's light is: whole under cover .62 (~61 %),
              gone by .8 (~75 %), so from there the map's cumulus are round 9's and the decks and the storm keep their look */
           float fw = 1. - smoothstep(.62, .8, cov);
           /* [r9f] the organisation (wmOrg) leaves clouds out of the lanes, and the share's lift puts them in the groups (the same cover
              in all); both fade as the deck closes over them (the lanes fill as the lift goes: the cover keeps rising, cloudfrac.js) */
-          float orgW = ${LK("org", 1)} * fw, lift = 1. + ${LK("lift", .8)} * orgW;
+          float orgW = ${LK("org", 1)} * fw;
+          /* [r10f] IN A GROUP THE CLOUDS PACK AND MERGE (REVIEW-10 A1: banks, lanes and merging masses, not one cloud per cell): in a group's
+             core more of the cells hold a cloud (bks) and each is wider (bkr), so neighbours overlap into banks of heads with saddles
+             between them; the height keeps more of each cloud's own size (bkh: a merged group is wider, not all towers); outside the
+             groups a few small clouds stay (ores). The cap keeps a widened cloud inside the 3 x 3 cells the map reads. The packing grows
+             with the cover (a calm sky's few humilis stay apart) and goes before the deck closes (a merged mass inside the 66 % deck was a
+             dark lens), so the decks keep round 9's look */
+          float pkC = smoothstep(${LK("pkc0", .15)}, ${LK("pkc1", .45)}, cov) * (1. - smoothstep(${LK("pkd0", .62)}, ${LK("pkd1", .7)}, cov)), pkW = fw * pkC;
+          /* (a calm sky, and the cumulus in a closing deck, keep A1's lift of the share in the groups, their clouds spread over them; where
+             the packing grows the lift falls) */
+          float lift = 1. + mix(${LK("lift0", 1.1)}, ${LK("lift", .6)}, pkC) * orgW;
+          /* [A r10c] (bkr .45, was .7, and below bkh .6, was .3, tws .4, was .6: a packed cloud widened by up to 1.7x with little more height
+             and its turrets kept small was a wide low loaf with narrow towers, seen end-on toward a low sun a stack of plates (REVIEW-10b A2's
+             pagoda) and in the dusk band a row of round-topped pillars; widened less, more of it to height, its turrets widening with it, it
+             is a broader, taller mass; tws 0 was the fix round's smooth loaf) */
+          float bkS = ${LK("bks", .5)} * pkW, bkR = ${LK("bkr", .45)} * pkW, ores = ${LK("ores", .1)};
           /* [r9f] A FOOTPRINT IS NOT AN ELLIPSE (REVIEW-9 A1: from below, every base was a smooth oval): each cloud's frame is warped
              by a noise about a quarter of its generation's cell, so its outline is lobed and irregular, the turrets with it */
           float wrp = ${LK("wrp", .3)} * fw, pe = mix(.5, ${LK("pro", .47)}, fw);
@@ -949,7 +1090,9 @@ WX.pass((function () {
             if (L == 3 && (${LK("frc", 1)} <= 0. || fw <= 0.)) break;
             float N = 12. * exp2(float(L)), cell = 62.6 / N;
             float share = L == 0 ? (cov - .12) * mix(1.5, ${LK("l0s", 1.3)}, fw) : L == 1 ? (cov - .03) * 1.4 : L == 2 ? cov * 1.5 : (cov + .05) * ${LK("frs", 1.1)} * fw;
-            share *= mix(.15, 2., clus) * lift;
+            /* [A1 r10] (x shr in fair weather: the taller small humilis, the fuller walls and the opaque bases hid a quarter more of the sky at
+               40 % than round 9, more than twice as much at 10 %; fewer clouds bring the cover back near round 9's) */
+            share *= mix(.15, 2., clus) * lift * mix(1., ${LK("shr", .78)}, fw);
             float shF = .25 * smoothstep(.75, 1., cov) * (L == 3 ? fw : 1.);
             if (share + shF <= 0.) continue;
             vec2 g = uv * N, gi = floor(g);
@@ -965,25 +1108,47 @@ WX.pass((function () {
               vec2 cc = c + .12 + .76 * a.xy, dv = g - cc;
               /* [r9f] fewer, smaller big ones (a median radius of 1.15 km, was 1.46: the giant ovals overhead) */
               float r1 = (L == 0 ? mix(.28, ${LK("l0r", .22)}, fw) : .28) * exp(.85 * (b.x + b.y - 1.)), asp = 1.1 + .5 * b.z;
-              /* (as far as it can reach, grown and warped: past it the cloud's organisation need not be read) */
-              if (dot(dv, dv) > r1 * r1 * asp * (1.3 + 1.42 * wrp) * (1.3 + 1.42 * wrp)) continue;
-              float grow = smoothstep(a.z, a.z + .2, wxSat(share * (orgW > 0. ? mix(1., wmOrg(cc / N), orgW) : 1.) + shF));
+              /* [A r10c fix] ONLY THE BIG GENERATION WIDENS IN A GROUP (REVIEW-10c A1: a group seen end-on toward a low sun still stood over
+                 three stacked shelves at viewing size): the 2.6 km cells' clouds, widened 1.45x in a group's core, merged side by side into
+                 rows a few km apart along the view, and each row seen from below past the nearer one's base was a plate, its own flat base
+                 under a lit band of wall. Unwidened (bk1, bk2: the 2.6 km and smaller cells' share of the widening), they stay heaps of their
+                 own size, packed into the group as before (bks) round its big clouds, which still widen and merge: with the lanes a little
+                 narrower (wmOrg) s2s's group is one broad cumulus on one base over a row of far heaps where a tower stood over three plates,
+                 and the day cover is round 10c's (four drift positions, 30 / 40 / 55 %: .341 / .438 / .534 -> .346 / .433 / .524) */
+              float bkRg = bkR * (L == 0 ? 1. : L == 1 ? ${LK("bk1", 0)} : ${LK("bk2", 0)}), bkSg = bkS * (L == 0 ? 1. : L == 1 ? ${LK("bs1", 1)} : ${LK("bs2", 1)});
+              float rCap = max(r1, (L <= 1 ? .743 : .688) / sqrt(asp)), r1x = min(r1 * (1. + bkRg), rCap);
+              /* (as far as it can reach, grown, widened and warped: past it the cloud's organisation need not be read) */
+              if (dot(dv, dv) > r1x * r1x * asp * (1.3 + 1.42 * wrp) * (1.3 + 1.42 * wrp)) continue;
+              float og0 = orgW > 0. ? wmOrg(cc / N) : 1.;
+              float grow = smoothstep(a.z, a.z + .2, wxSat(share * mix(1., ores + (1. - ores) * og0, orgW) * (1. + bkSg * og0) + shF));
               if (grow <= 0.) continue;
-              float rC = r1 * mix(.35, 1., grow);    // radius in cells
+              float r1w = min(r1 * (1. + bkRg * og0), rCap);
+              float rC = r1w * mix(.35, 1., grow);    // radius in cells
               /* into the cloud's own frame: along the wind stretched, across it narrowed, in radii */
               vec2 e = vec2(dot(dv, uAxis) / sqrt(asp), dot(dv, vec2(-uAxis.y, uAxis.x)) * sqrt(asp)) / rC + wv;
               float d2 = dot(e, e);
+              float rK = mix(r1, r1w, ${LK("bkh", .6)}) * mix(.35, 1., grow) * cell;
+              /* (and its turrets keep more of their own size: a widened cloud with widened turrets was a smooth loaf, r10f b1 s35) */
+              float tW = pow(r1 / r1w, ${LK("tws", .4)});
+              float pk = min(rK * pow(rK / ${LK("asn", .23)}, ${LK("asx", .44)} * fw) * tall * (.6 + .8 * fract(a.z * 7.31 + b.x * 3.17)) / uThick, 1.) * wxSat(grow * 3.);
+              /* [r10f] a group's clouds are tallest in its core and flatter toward its edges and in the lanes (humilis there, towers in the
+                 middle: a cluster's dome, not a field of equal heaps) */
+              pk *= mix(1., ${LK("hlo", .5)} + (1. - ${LK("hlo", .5)}) * og0, pkW);
               if (d2 >= mix(1., 1.69, fw)) continue;
               /* [round 4] and rises from a flat wisp over the first third of its growth: at a third of its width and its
                  full height it popped into the sky and its shadow onto the cove in one rebuild of the map (REVIEW-3 f117) */
               /* [r9f] HUMILIS ARE FLAT, THE BIG ONES TOWER (REVIEW-9 A1: every cloud was the same shape at its own size): the height grows
                  as the radius to the 1.5 (normalised at 0.45 km), so at 40 % a 0.36 km humilis is ~0.2 km tall, a 0.18 km fractus ~90 m,
                  and the big ones reach the layer's top */
-              float rK = rC * cell;
-              float pk = min(rK * pow(rK / ${LK("asn", .45)}, ${LK("asx", .5)} * fw) * tall * (.6 + .8 * fract(a.z * 7.31 + b.x * 3.17)) / uThick, 1.) * wxSat(grow * 3.);
               /* [r9f] a little steeper flanks (the dome (1 - d^2)^.47, was ^.5; at ^.38 its top was a plateau over cliffs: a mesa, a rock
                  from below) */
-              float tp = d2 < 1. ? mix(.62, ${LK("mnd", .56)}, fw) * pk * pow(1. - d2, pe) : 0.;
+              /* [A1 r10] A BIG CUMULUS IS A BANK WITH TOWERS (REVIEW-9b A1: banks and lines with towers, congestus among humilis): on the
+                 two big generations the mound is a lower, rounder body (tmd of the peak, its flanks ^tpe) and the turrets stand on it as
+                 towers spread over more of it, the outer ones nearly as tall as the inner (towers along a bank, clefts between them), each a
+                 rounder head (its flanks ^ttp: at the mound's ^.47 a tall tower stood on the lower body as a cylinder, its wall a straight
+                 vertical seam at 1:1 overhead) */
+              float bgW = L <= 1 ? fw : 0.;
+              float tp = d2 < 1. ? mix(mix(.62, ${LK("mnd", .56)}, fw), ${LK("tmd", .45)}, bgW) * pk * pow(1. - d2, mix(pe, ${LK("tpe", .62)}, bgW)) : 0.;
               /* (past the mound a turret fades out over the warp's reach, so no turret's edge is a wall in the map; with fw 0 it is
                  cut at the mound's edge as before) */
               float ow = d2 < 1. ? 1. : 1. - smoothstep(0., 1., (d2 - 1.) / (.69 * fw + 1e-4));
@@ -994,13 +1159,23 @@ WX.pass((function () {
                 if (m >= nT) break;
                 vec3 h = wxHash33(vec3(cm, 211. + float(L) * 13. + float(m) * 5.));
                 bool sm = m >= 6;
-                vec2 o = (h.xy * 2. - 1.) * (sm ? .45 : .55);
-                float rs = sm ? .18 + .14 * h.z : .22 + .3 * h.z, ds2 = dot(e - o, e - o) / (rs * rs);
-                if (ds2 < 1.) tp = max(tp, ow * pk * (sm ? (.72 + .28 * fract(h.z * 3.7 + h.x)) * wxSat(fw * 3.) : .55 + .45 * fract(h.z * 3.7 + h.x)) * (1. - .45 * length(o)) * pow(1. - ds2, sm ? .45 : pe));
+                vec2 o = (h.xy * 2. - 1.) * (sm ? .45 : mix(.55, ${LK("tsp", .68)}, bgW));
+                float rs = (sm ? .18 + .14 * h.z : .22 + .3 * h.z) * tW, ds2 = dot(e - o, e - o) / (rs * rs);
+                if (ds2 < 1.) tp = max(tp, ow * pk * (sm ? (.72 + .28 * fract(h.z * 3.7 + h.x)) * wxSat(fw * 3.) : .55 + .45 * fract(h.z * 3.7 + h.x)) * (1. - mix(.45, ${LK("tfo", .3)}, bgW) * length(o)) * pow(1. - ds2, sm ? .45 : mix(pe, ${LK("ttp", .85)}, bgW)));
               }
-              if (tp > cu) { cu = tp; cuPk = pk; }
+              /* [r10f] NEIGHBOURS MERGE SMOOTHLY (the packing makes merges common): where two clouds overlap their tops meet in a rounded
+                 cleft, not a V (smk), and the peak the trace reads (B: the base's curl, the outline's carve, the billows' scale) is a blend
+                 of theirs weighted by their tops, not a switch from one to the other along the line where their tops cross (there the carve
+                 could jump by up to 150 m: a straight step along the seam). With fw 0 the plain maximum and switch */
+              if (fw > 0.) {
+                float w4 = tp * tp; w4 *= w4;
+                cuW += w4; cuWP += w4 * pk;
+                if (tp > cu) cuPk = pk;
+                cu = wmSmax(cu, tp, ${LK("smk", .06)} * fw);
+              } else if (tp > cu) { cu = tp; cuPk = pk; }
             }
           }
+          if (cuW > 0.) cuPk = mix(cuPk, cuWP / cuW, wxSat(fw * 4.));
           /* the deck (stratus, nimbostratus, stratocumulus; the storm's base): a cover field whose gaps open wide.
              The edge is soft (a .2 ramp of the field), so where it barely dips the deck thins instead of opening
              a slit: a slit seen edge-on showed as a glowing crack line */

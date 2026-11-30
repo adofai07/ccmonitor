@@ -2,7 +2,8 @@
    and "paneview" GLSL: the view through the glass, which post's fused view program draws ([1.2] pane + post
    fused, contract section 4: no HDR target; the pane slot is empty).
 
-   SIMULATION (render.md 11.1), in CSS px ([r8] 1 px = 0.41 mm of glass at the user's view: makeSim's header), y down, at
+   SIMULATION (render.md 11.1), in the glass's px ([r8] 1 px = 0.41 mm of glass: makeSim's header; [r10] drawn over pane.zoom
+   CSS px, 2: the window nearer, resize()), y down, at
    fixed 120 Hz substeps (at most 6 a frame), seeded, no allocation per frame:
      arrivals   Poisson, rate(precip) x the onshore wind x the pane's area; log-normal radii
      beads      pinned; an arrival that touches beads merges with them (r^3 adds, centre by volume)
@@ -36,6 +37,25 @@
      the down pyramid at the LOD its own minification asks; Fresnel, and total internal reflection past
      48.75 deg, darken the rim. In the storm a sheet of water streams down. The mist on top: the scene
      blurred and lifted, a faint speckle. */
+/* [r10f] smooth value noise from the rain's noise texture (rainfar's uRainNoise), one tap: period 64 (the library's and the
+   micro-drops' vertex shader's), and where the storm's sheet streams (paneView's and the micro-drops' mask, so the drops it
+   carries are the ones the view dissolves) */
+const PANE_SN = `
+float paneSn(vec2 p) { vec2 i = floor(p), f = fract(p); return textureLod(uRainNoise, (i + f * f * (3. - 2. * f) + .5) / 64., 0.).r; }`;
+const PANE_SHEET = `
+/* [r10f] THE STORM'S STREAMS (REVIEW-10 P3: round 10's sheet was many wavy ribbons alike and evenly spaced over its paths, a ribbed
+   glass at 1:1; a storm's window, win-png, carries its water in a few broad streams). Static, as round 3's paths: the paths m
+   (a few across the view, more of them low on the glass, where the water of the pane above has gathered) and in them the
+   streams n, 2-6 cm long cells 19 mm across whose level set gives streams of many widths (10-30 mm) and spacings, bent and
+   squeezed where the paths' own noise turns (x + 1.6 m). > 0 inside a stream; path: the paths' own share (0..1). shp: the
+   sheet's glass px (sheared with the wind, y up), G the glass's size in them, uvy the view's y (up) */
+float paneSheetLv(vec2 shp, vec2 G, float uvy, out float path) {
+  float m = paneSn(vec2(shp.x / G.y * 3.3 + 1.7, shp.y / G.y * 1.2 + 9.));
+  path = smoothstep(.2, .62, m + .12 - .3 * smoothstep(.15, .85, uvy));
+  if (path <= 0.) return -1.;                                    // off the paths no stream (n - 1.07 < -.07): one tap fewer
+  float n = paneSn(vec2(shp.x / 46. + 1.6 * m + 4.3, shp.y / 260. + 17.1));
+  return n - .47 - .6 * (1. - path);
+}`;
 WX.lib("pane", `
 uniform sampler2D uH, uFilm, uMist, uDown, uUp, uLimK;
 uniform vec4 uMapPx;            // xy height-map px per CSS px, zw 1 / height-map size
@@ -45,6 +65,11 @@ uniform float uLev, uSheet, uSheetLean;     // [r3] the sheet's slant with the w
 uniform vec4 uGlass;            // [r4] xy the glass in its own px (the CSS size / pane.glass scale: a small view shows the same
                                 // window, so its drops are smaller on screen), z glass px per CSS px
 uniform vec4 uLampP;            // [L r9] the lighthouse's lamp: xy its uv (y up), w 1 while post grades its light (night)
+uniform vec4 uPaneLamp;         // [r10f] the lighthouse's lamp for the sheet: xy its uv (y up), z the reach the streams thin over, glass px (0: none)
+uniform sampler2D uSheetLvT;    // [r10c] the storm's streams' level and slope, made once a size in the sheet's own sheared coordinates (pane.sheetLv)
+uniform vec4 uSheetLvP;         // [r10c] its frame: x the sheared x of its left edge (glass px), y glass px a texel, z 1 / its width, w 1 / its height (glass px)
+uniform vec4 uPaneWave;         // [r10c] the storm's streams: x the grooves' depth (glass px a unit of noise), y the meniscus' raggedness, z a groove's swell of it, w how much the water softens the view
+uniform vec4 uPaneBand;         // [r10c fix] the streams' edges: x the meniscus strip's share, y its view's tilt at the contact line (tangent), z its width (glass px), w the meniscus line's darkness
 /* [L r9] (stream L's part of this file: the lamp's glare on the glass) the local contrast in heavy rain (uTone.w) divides by
    the 16 px-scale mean, and round the lighthouse's lamp that mean is the lamp's own core (1e4-1e5 pre-exposed px^2 at
    night): the ratio sat at its .3 floor over every texel the lamp reaches, a square ~70 px across 30 % darker round the
@@ -57,8 +82,7 @@ float paneLampClear(vec2 uv) {
 /* the height map holds exp(h) */
 float paneH(vec2 uv) { return log(max(texture(uH, uv).r, 1.)); }
 float paneMist(vec2 uv) { if (uOn.z < .5) return 0.; vec2 m = texture(uMist, uv).rg; return clamp(m.r * (1. - m.g), 0., 1.); }
-/* smooth value noise from the rain's noise texture (rainfar's uRainNoise), one tap: period 64 */
-float paneSn(vec2 p) { vec2 i = floor(p), f = fract(p); return texture(uRainNoise, (i + f * f * (3. - 2. * f) + .5) / 64.).r; }
+/* smooth value noise from the rain's noise texture (rainfar's uRainNoise), one tap: period 64 */` + PANE_SN + PANE_SHEET + `
 /* [r3] what a drop refracts: the picture, and past its top edge the sky above the window, which the frame never
    shows. Rain comes from overcast, whose luminance grows toward the zenith (CIE: (1 + 2 sin el) / 3), so the
    top row is carried on with that gradation: a bead holds the brighter sky overhead in its lower half and the
@@ -75,29 +99,90 @@ WX.lib("paneview", `
 /* the view through the glass at scene uv, pre-exposed. fixLod >= 0: the drops' image at that level (no
    derivatives: for a loop of taps). cover: the drops' coverage; mistF: the mist */
 vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
-  vec2 cssPx = uv * uGlass.xy, e = uMapPx.zw, a = vec2(uGlass.x / uGlass.y, 1.);
+  vec2 cssPx = uv * uGlass.xy, e = uMapPx.zw;
   vec2 warp = vec2(0.);
   /* the sheet's own coordinates: sheared with the wind, so a storm's streams run diagonally (y up here, so a
      drop running right as it falls moves +x as y falls) */
-  vec2 shp = vec2(cssPx.x + uSheetLean * cssPx.y, cssPx.y), shuv = shp / uGlass.xy;
-  float sheet = 0., sheetEdge = 0.;
+  vec2 shp = vec2(cssPx.x + uSheetLean * cssPx.y, cssPx.y);
+  float sheet = 0., sheetEdge = 0., sheetS = 0., sheetBand = 0., bandF = 0.;
   if (uSheet > 0.) {
-    /* a sheet of water streaming down: channels a few mm wide and long, sliding down by whole periods of
-       their noise per 240 s; their sideways slope shifts the view sideways (a ribbed-glass look) */
-    /* where it flows: fixed paths on the glass. The noise is the rain's 64 x 64 texture read with a smooth
-       (C1) single tap; the streaming moves whole periods of it per 240 s (1 and 2 periods of 64 cells) */
-    float m = paneSn(vec2(shuv.x * a.x * 3.3 + 1.7, shuv.y * 1.2 + 9.));
-    /* [r9] more of it lower down: the water of the whole pane above runs over the lower glass (uv.y is up), where the runs
-       have merged into sheets; the upper glass holds beads */
-    sheet = uSheet * smoothstep(.25, .7, m + .12 - .3 * smoothstep(.15, .85, uv.y));
-    if (sheet > .001) {
-      vec2 sp = shp / vec2(14., 110.);
-      float y1 = sp.y + uTime.y * 64. / 240., y2 = sp.y * 1.7 + uTime.y * 128. / 240., e1 = .05;
-      float h0 = paneSn(vec2(sp.x, y1)) + .5 * paneSn(vec2(sp.x * 2.3 + 5., y2 + 31.));
-      float hx = paneSn(vec2(sp.x + e1, y1)) + .5 * paneSn(vec2((sp.x + e1) * 2.3 + 5., y2 + 31.));
-      float dhx = (hx - h0) / (e1 * 14.);
-      warp = vec2(dhx * 50., 0.) * sheet / uGlass.x * uC0.x;
-      sheetEdge = sheet * smoothstep(.04, .12, abs(dhx));
+    /* [r10f] a storm's sheet of water: a few broad streams on fixed paths (paneSheetLv), not round 3-10's ribbed texture over
+       every path (channels 6 mm across sliding down; REVIEW-10 P3, "many, alike and evenly spaced"). In a stream the film is
+       ~.1 mm thick and ([r10c]) varies along it, grooves carried down with the water; its slopes bend the view as the drops' do
+       (asin(1.33 sin a) - a, ~.33 a): the grooves sway it as the water runs, the stream's sides bend it as a long lens, and at its
+       edge the contact line, ragged and creeping, is a thin dark meniscus. The streams widen from their cores as the storm comes
+       (uSheet, the eased reading) and narrow as it goes: nothing appears or goes at once */
+    /* [r10c] the level (paneSheetLv) and its slope per glass px from the map pane.sheetLv made of it (in the sheet's own sheared
+       coordinates x + lean y, y: static, made once a size; one tap for the two noise taps it replaces), bilinear: smooth from
+       px to px. Round 10 fix took the slope from the 2 x 2 quad's own derivatives, which step from quad to quad: the side's
+       lens bent the view by a different amount in each quad, up to ~2 CSS px apart, a mosaic over the surf behind every
+       stream that changed every frame as the sheet sheared with the gusts and its edge moved (REVIEW-10b P1's "grain") */
+    vec4 sl = textureLod(uSheetLvT, vec2((shp.x - uSheetLvP.x) * uSheetLvP.z, shp.y * uSheetLvP.w), 0.);
+    float sv = sl.r + (min(uSheet, 1.) - 1.) * .28;
+    vec2 gs = vec2(sl.g, sl.b + uSheetLean * sl.g);                  // d/dx and d/dy through the shear (x' = x + lean y)
+    /* the drops it carries (static, as the micro-drops' mask: not with the moving edge) */
+    sheetS = smoothstep(-.02, .06, sv) * min(1., 3. * uSheet);
+    if (sv > -.09) {
+      /* [r10c] THE WATER FLOWS ALONG THE STREAM (REVIEW-10b P1: the fix round's roll waves, crests 3.5 mm apart at 7.9 cm/s, passed
+         22.7 times a second and moved 38 % of their spacing in a drawn frame; their slope folded the view behind a stream every
+         few px and reversed it every frame or two: a vibrating, grainy lower pane). Crests across the flow change the view at a
+         point as fast as they pass, so a sway the eye can see moves the surf's px-fine detail a px a frame: it shimmers. The
+         stream's film instead varies along its length, grooves 24 x 110 glass px (10 x 45 mm) carried down at 6 cm/s (5 periods
+         of the noise per 240 s: no seam at the rain clock's wrap): their sideways slope sways the view behind a stream a few px
+         to the side as the water runs, a tenth of a px in a drawn frame, and never folds it */
+      vec2 wp = vec2(shp.x / 24., shp.y / 110. + uTime.y * (5. * 64. / 240.));
+      float w0 = paneSn(wp), wx = paneSn(wp + vec2(.25, 0.));
+      vec2 gw = vec2((wx - w0) / 6., 0.);                             // per glass px (a quarter cell of 24)
+      /* [r10c] THE MENISCUS CREEPS: the contact line ragged by a fine noise of its own (cells 13 x 17 glass px, 5 x 7 mm,
+         uPaneWave.y) drifting down 1.8 mm/s (one period per 240 s), a passing groove swelling the stream a little (uPaneWave.z):
+         round 10 fix's edge rode the 22.7 Hz waves and boiled */
+      float rg = paneSn(vec2(shp.x / 13. + 21.7, shp.y / 17. + uTime.y * (64. / 240.) + 5.3));
+      float ev = sv + uPaneWave.y * (rg - .5) + uPaneWave.z * (w0 - .5);
+      vec2 ge = gs + uPaneWave.z * gw;                                 // the contact line's width (the fine noise's slope left out: a tap)
+      /* the film's share of its full depth, over the side's zone: [r10c] at least 16 glass px (6.5 mm) across, as the film
+         thickens from the meniscus to the stream's body (where the stream's level rose steeply the zone was a few px wide and its
+         lens folded the view behind it: a sliver that sparkled as the surf moved behind it); the bend then stays under ~1:1 */
+      float zs = max(.16, 16. * length(gs));
+      float x = clamp(ev / zs, 0., 1.), T = x * x * (3. - 2. * x);
+      /* its depth H = T (.2 + uPaneWave.x w0) glass px, and its slope; the side's lens from the stream's own static slope (gs:
+         with the waves' it was steep and flickering wherever a crest met the edge, a speckle of far-off samples), at most .05 */
+      vec2 gH = (6. * x * (1. - x) / zs) * .2 * gs + T * uPaneWave.x * gw;
+      gH *= min(1., .05 / max(length(gH), 1e-6));
+      warp = gH * (.33 * uC0.x) * vec2(.5 / uCamX.w, .5 / uCamY.w);
+      sheet = smoothstep(0., .03, ev) * min(1., 3. * uSheet);
+      /* the contact line: ~.2 mm of steep water either side of it, spread over the render px. [r10c fix] With the ink a line that
+         thin leaves in a px: at the user's geometry on a fine render (a glass px over 2.7 render px or more) its full darkness
+         (uPaneBand.w), on a coarser one the same ink spread over the px (x .64 / (.45 + .5 px)): at Firefox's T0 (a render px
+         2.56 device px, .96 glass px) round 10c drew it a full px wide at its full darkness, a pen stroke (REVIEW-10c P2) */
+      float gpx = uGlass.x / uRes.x, gn = max(length(ge), 1e-4);
+      float lw = gn * (.45 + .5 * gpx);
+      sheetEdge = (1. - smoothstep(0., lw, abs(ev))) * min(1., 3. * uSheet) * min(1., .64 / (.45 + .5 * gpx));
+      /* [r10c fix] THE BRIGHT INNER EDGE (REVIEW-10c P2: over the storm's dark sea a stream showed only its thin dark meniscus, two
+         hairlines; win-png's rivulets carry a bright line inside their dark edge). Inward of the contact line the water's surface
+         flattens from the contact angle (~45 deg on a window's dirty glass) to the body's over the meniscus, a few px: it bends the
+         view toward the stream's centre by asin(1.33 sin a) - a, from ~25 deg at the contact line to nothing at the body. That
+         strip is a lens squeezing a wide fan of the scene into a few px: the world above (its facets ragged, a stream's water
+         images the sky above as a drop's lower half does), the horizon's bright band a bright line in it wherever the fan crosses
+         it. Drawn as that image: over uPaneBand.z glass px from .3 px in, the view tilted up by uPaneBand.y at the contact line
+         falling to 0 at the body, read from the down pyramid at the fan's own footprint over a render px (a render px of the
+         strip holds ~a twentieth of the view's height, lod ~5: no px-fine detail to crawl, and a lightning channel in the pyramid
+         only a soft glow in it: guarded by the channel-free scene's own px, as a wet track's view is, the strip turned into a
+         rope of sharp light and dark strands for the channel's .3 s). It creeps with the contact line, and only refracts: no
+         light of its own. Two scalars carried to the tap (its weight and where in the fan; the fan's size and lod are the
+         uniforms'): with the image itself carried (four) Intel's compiler lost post's SIMD16 view program (+.4 ms at T1) */
+      float dpx = ev / gn;                                             // glass px in from the contact line
+      float xs = clamp((dpx - .3) / uPaneBand.z, 0., 1.);              // across the strip: 0 at the contact line, 1 at the body
+      sheetBand = smoothstep(.1, .5, dpx) * (1. - smoothstep(.5, 1., xs)) * min(1., 3. * uSheet) * uPaneBand.x;
+      bandF = 1. - xs;
+      /* ROUND THE LIGHTHOUSE'S LAMP THE STREAM THINS (REVIEW-10 P2: the sheet's ribbons over the lamp smeared it into red streaks
+         for up to 6.7 s at the cap): within uPaneLamp.z glass px of it, and over a longer reach below it (its wake), the film's
+         waves, its sides' bend and its meniscus fade out smoothly, as water thins over the clean spot the drops keep off
+         (pane.lampKeep): no edge drawn round it (a hole cut in the stream's level was a crisp ellipse ringing the lamp) */
+      if (uPaneLamp.z > 0.) {
+        vec2 dl = shp - vec2(uPaneLamp.x * uGlass.x + uSheetLean * uPaneLamp.y * uGlass.y, uPaneLamp.y * uGlass.y);
+        float kl = smoothstep(.45 * uPaneLamp.z, 2.4 * uPaneLamp.z, length(vec2(dl.x, dl.y * (dl.y > 0. ? 1.3 : .55))));
+        warp *= kl; sheet *= kl; sheetEdge *= kl; sheetBand *= kl;
+      }
     }
   }
   /* the drops' height and slope (forward differences, d(h)/d(CSS px)), and the wet tracks' ridge */
@@ -106,6 +191,10 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
   if (uOn.x > .5) {
     h = paneH(uv);
     g = vec2(paneH(uv + vec2(e.x, 0.)) - h, paneH(uv + vec2(0., e.y)) - h) * uMapPx.xy;
+    /* [r10] where the storm's sheet streams, the beads it runs over are part of it: their lenses dissolve into the film (the
+       sheet's paths are fixed and its strength follows the eased reading, so nothing appears or goes at once) */
+    float kd = 1. - .8 * sheetS;
+    h *= kd; g *= kd;
   }
   cover = smoothstep(0., .06, h);
   float hb = h;                                                    // [r5] the beads' own height (the film's tracks come next)
@@ -113,16 +202,25 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
     film = texture(uFilm, uv).r;
     if (film > .002) {
       float fx = texture(uFilm, uv + vec2(uFilmPx.x, 0.)).r, fy = texture(uFilm, uv + vec2(0., uFilmPx.y)).r;
-      vec2 gf = vec2(fx - film, fy - film);
-      g += gf * uFilmPx.z * .5;                                    // the film's texel is 2 CSS px
-      h += film * uFilmPx.z;
+      /* [r10f] a runner's track that enters a stream of the storm's sheet is its water (kf, as the beads': kd): the bundles of
+         runs down the lower glass read as ribbons of parallel lines at 1:1 (REVIEW-10 P3; tests/pane/r10f b3: the tracks
+         alone ~3.5 of the right half's 12 % line-like pixels) */
+      float kf = 1. - .75 * sheetS;
+      vec2 gf = vec2(fx - film, fy - film) * kf;
+      g += gf * uFilmPx.z * uFilmPx.w;                             // [r10] / the film's texel in glass px (2 CSS px)
+      h += film * kf * uFilmPx.z;
       /* a rivulet's sides are steeper than the film's texels can hold: there Fresnel and total internal
          reflection turn the view dark, the thin outline every wet track shows. [r8] Only a channel still carrying water
          (film over ~.4): with every drop over its size now running, a storm's glass was ruled with pairs of dark lines
          (each track's two flanks: out/P/a2/u96-f600-x3.jpg); a single run's thin film, or an old track, only bends the view */
-      edge = smoothstep(.2, .6, length(gf)) * smoothstep(.35, .9, film) * .6;   // an older track: fainter
+      edge = smoothstep(.2, .6, length(gf) * 2. * uFilmPx.w) * smoothstep(.35, .9, film) * .6;   // an older track: fainter ([r10] per 2 glass px, as round 9's texel)
     }
   }
+  /* the film darkens a little, the sheet a little more and catches the sky; [r10f] the sheet's meniscus is a thin dark line, as a
+     rivulet's edge (round 10: .05 on every rib; [r10c] .45: at .28 the streams' edges hardly showed over the storm's dark sea;
+     [r10c fix] uPaneBand.w beside the meniscus strip, which now shows where the water is). [r10c fix] Known here, so one value is
+     carried through the lens and the view, not four (Intel's register allocation: post's SIMD16 view program) */
+  float dk = 1. - .03 * film - .02 * sheet - uPaneBand.w * sheetEdge - .06 * edge;
   /* a lens: tilt a, the ray bends by asin(1.33 sin a) - a toward the drop's centre (up the slope); computed
      everywhere (0 outside drops) so the derivatives stay in uniform control flow */
   float sl = length(g);
@@ -132,17 +230,30 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
   float tD = min((tA - sl) / (1. + tA * sl), 2.6);
   vec2 uvr = uv + gd * tD * vec2(.5 / uCamX.w, .5 / uCamY.w) * uC0.x;
   float lod = fixLod;
+  /* [r10] how finely the view resolves the drop here: a cap's tilt sine grows linearly from its centre (.87 rho / R on a 60 deg
+     cap), so fwidth(sa) ~ 1 / R for a drop R view px in radius (and large at a drop's edge) */
+  float fsa = .3, fh = 0., kpx = 0.;
   if (fixLod < 0.) {
     vec2 dx = dFdx(uvr) * uRes.xy, dy = dFdy(uvr) * uRes.xy;
-    lod = clamp(log2(max(max(length(dx), length(dy)), 1.)) - .5 + uC0.z, 0., uLev);
+    /* [r10f] A COARSE RENDER (a render px over 1.6 CSS px: Firefox's T0 on the user's panel, 1.92, 2.56 device px; REVIEW-10 P5:
+       each lens a crisp stack of stripes with stepped edges, magnified 2.56x). There the inverted world is read up to 1.5 levels
+       nearer its true footprint (the lod bias of -2 kept it sharp on fine renders; at 2.56 device px a px it aliased), a
+       drop's outline (fh) is spread over the render px it falls in, and its total internal reflection's ring (wt) over twice
+       the px's tilt change: a soft lens. Intel T1 (1.49) and finer renders unchanged */
+    kpx = smoothstep(1.6, 1.9, uGlass.x / (uGlass.z * uRes.x));
+    lod = clamp(log2(max(max(length(dx), length(dy)), 1.)) - .5 + uC0.z + 1.5 * kpx, 0., uLev);
+    fsa = fwidth(sa);
+    fh = kpx * fwidth(h);
   }
   vec3 outside = texture(sScene, uv + warp).rgb;
-  /* with TAA the resolved picture carries the jitter's 1 px box blur: sharpen it back a little */
+  /* with TAA the resolved picture carries the jitter's 1 px box blur: sharpen it back a little. [r10c] Through a stream of the
+     storm's sheet, soften it instead (uPaneWave.w): its film's own ripples blur the view a little, and a view that sways over
+     the surf's px-fine detail without a shutter's blur shimmers */
   if (uTaa1.x > .5 && uC0.w > 0.) {
     vec2 t = uRes.zw;
     vec3 nb = texture(sScene, uv + warp + vec2(t.x, 0.)).rgb + texture(sScene, uv + warp - vec2(t.x, 0.)).rgb
             + texture(sScene, uv + warp + vec2(0., t.y)).rgb + texture(sScene, uv + warp - vec2(0., t.y)).rgb;
-    outside = max(outside + uC0.w * (outside - .25 * nb), outside * .5);
+    outside = max(outside + mix(uC0.w, -uPaneWave.w, sheet) * (outside - .25 * nb), outside * .5);
   }
   /* [r3] local contrast in heavy rain (grade's uTone.w): the air flattens what lies behind it; a little of the
      16 px-scale relief is given back, as a photographer's clarity, so the storm is not featureless murk */
@@ -158,6 +269,20 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
   vec2 bw = uv + .2 * warp;
   outside += boltChan(bw) + boltHalo(bw, 0., 0.);
   outside = rainCurtain(outside, uv + warp);
+  /* [r10c fix] a stream's meniscus strip: the world above, its tilt falling across the strip (uPaneBand.y at the contact line), at
+     the fan's footprint over a render px, x (1 - Fresnel) at ~45 deg. Not the lighthouse's lamp at night: its light on the glass
+     is L's (the glare, the beads' image of it), and a point that bright against a night sky, read at the strip's lod, drew a
+     thin white line down every stream below it (g9); within a tenth of the view's height of the lamp the strip fades, by the
+     night's share (uWx3.w). By day, a storm's included, the lamp's glow is a faint tint in the strip and the strips stay (c5 and
+     c6 faded them whenever the lamp was lit or its box on: at the user's 16:30 storm a column a fifth of the view wide of round
+     10c's hairlines) */
+  if (sheetBand > 0.) {
+    float fan = uPaneBand.y * uC0.x * .5 / uCamY.w;                  // uv at the contact line
+    vec2 buv = uv + vec2(0., fan * bandF);
+    float wb = sheetBand;
+    if (uPaneLamp.z > 0. && uWx3.w > 0.) wb *= mix(1., smoothstep(.06, .16, length((buv - uPaneLamp.xy) * vec2(uRes.x / uRes.y, 1.))), uWx3.w);
+    outside = mix(outside, paneWorld(buv, clamp(log2(fan / uPaneBand.z * uGlass.x / uRes.x * .5 * uRes.y), 0., uLev)) * .95, wb);
+  }
   vec3 c = outside;
   if (h > 1e-3) {
     vec3 wimg = paneWorld(uvr, lod);
@@ -194,19 +319,30 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
     /* [r9] darker and wider, as win-gondola's beads at 1:1 (a black outline over a third of a bead, its bright refracted sky
        below): the room the rim's total internal reflection shows is a tenth of the day outside, not a third (round 8's rims
        were 12 % and 40 % darker than the view: at 1-3 px a bead read as a faint grey dot, REVIEW-8 #5) */
-    thru = mix(thru, dark * .9, smoothstep(.43, .7, sa) * .72 * smoothstep(0., .02, hb));
-    thru = mix(thru, dark * .4, smoothstep(.95, 1.02, st));
-    c = mix(outside, thru, smoothstep(0., .06, h));
+    /* [r10] THE RIM BY THE DROP'S SIZE IN VIEW PX. With the window nearer (pane.zoom) a 1-5 mm bead is 6-30 px across, and
+       round 9's ring (.72 of the way to the dark over half the radius) drew every one as a dark "o": a drop resolved over
+       several px shows its physics, Fresnel and total internal reflection's thin outline, and the inverted world inside (its
+       lower half the sky above, its top the sea below, as win-gondola's); the firm ring stays for drops of a few px. A drop at
+       the pixel's own scale (its few samples all on its rim: round 9's blocky dark dots at Intel T1 and Firefox T0) is a soft
+       speck: its darkening about its area's share, not a black block */
+    float res = 1. - smoothstep(.18, .45, fsa), sub = smoothstep(.45, .9, fsa), wt = max(.66 * fsa, .035) * (1. + kpx);
+    thru = mix(thru, dark * .9, smoothstep(.43, .7, sa) * mix(.72, .2, res) * smoothstep(0., .02, hb));
+    thru = mix(thru, dark * .4, smoothstep(.95 - wt, 1.02 + wt, st));     // its threshold spread over the px's tilt change
+    /* the samples of a drop a px or two across each stand for a few px of it: their mean, ~a quarter darker (its outline,
+       its Fresnel and its inverted world averaged), not the black of the one rim point they hit. A bead's only (wb): a thin
+       wet track's edges stay a bend of the view, not a darker line (round 8's pairs of dark lines) */
+    thru = mix(thru, img * .78, .75 * sub * wb);
+    c = mix(outside, thru, smoothstep(0., max(.06, fh), h));          // [r10f] fh: the outline over a coarse render's px
     /*@lab*/ if (uC0.y > .5) return uC0.y < 1.5 ? vec3(uvr, 0.) : uC0.y < 2.5 ? vec3(g * .5 + .5, 0.) : vec3(lod / uLev); /*@end*/
   }
-  /* the film darkens a little, the sheet a little more and catches the sky */
-  c *= 1. - .03 * film - .02 * sheet - .05 * sheetEdge - .06 * edge;
+  c *= dk;                                                         // the film's and the streams' darkening (above)
   /* the mist, inside: the scene blurred and lifted, the drops behind it blurred away */
   mistF = paneMist(uv);
   if (mistF > .002) {
     vec3 b = textureLod(uDown, uv, 2.2).rgb * .82 + .3 * textureLod(uUp, uv, 1.).rgb;
     b = b * .85 + .12 * wxLuma(b);
-    float sp = wxHash12(floor(cssPx * 1.7)) * wxHash12(floor(cssPx * 1.7) + 3.7);
+    vec2 spc = floor(uv * uGlass.xy * uGlass.w * 1.7);             // [r10] the condensate's speckle in CSS px, as round 9's ([r10c fix] not carried from the top)
+    float sp = wxHash12(spc) * wxHash12(spc + 3.7);
     b *= 1. + .35 * mistF * (sp * sp * 2. - .3);
     c = mix(c, b, pow(mistF, .8));
   }
@@ -227,18 +363,32 @@ WX.pass((function () {
   WX.param("pane.sharpen", 0.3, 0, 1, 0.05, "pane");    // the view's sharpening of the TAA-resolved picture
   WX.param("pane.sheet", 1, 0, 2, 0.05, "pane");        // the storm's streaming sheet
   WX.param("pane.microFine", 3, 0, 5, 1, "pane");       // [r3] the lowest tier that draws the finest micro-bead layer
-  WX.param("pane.glass", 0.6, 0.3, 1, 0.05, "pane");    // [r4] the drops' smallest scale on a small view (a phone); 1 = CSS px everywhere
+  WX.param("pane.glass", 0.6, 0.3, 1, 0.05, "pane");    // [r4] the drops' smallest scale on a small view (a phone); 1 = CSS px everywhere ([r10] x pane.zoom)
   WX.param("pane.filmTau", 3, 0.5, 20, 0.25, "pane");   // [r9f] in a storm the wet tracks' water drains with this tau, s (round 9: 12)
   WX.param("pane.filmTauCalm", 12, 0.5, 20, 0.25, "pane");   // [r9f] and in rain without a storm (round 9's)
   WX.param("pane.l2", 1, 0, 1.25, 0.05, "pane");        // [r9f] the 8 px micro layer's share of the density (round 9: .8)
   WX.param("pane.pathAge", 1, 0, 3, 0.25, "pane");      // [r9f] how fast a path in use for over 8 s stops drawing the runs (0: round 9)
   WX.param("pane.rimFix", 1, 0, 1, 1, "pane");          // [r9f] a small drop's height restored to its rim's slope at the map's texel
   WX.param("pane.lampKeep", 4, 0, 12, 0.5, "pane");     // [r9f] no micro-drop's edge within this many glass px of the lighthouse's lamp (0: off)
-  const Cg = [1280, 820], glassU = new Float32Array([1280, 820, 1, 0]);
+  WX.param("pane.zoom", 2, 1, 3, 0.05, "pane");         // [r10] CSS px per glass px on views from 1280 x 820 up (round 9: 1): the window nearer
+  WX.param("pane.lampSheet", 7, 0, 20, 0.5, "pane");    // [r10f] the storm's streams thin round the lighthouse's lamp: the reach, glass px (0: off)
+  WX.param("pane.lampRun", 1, 0, 1, 1, "pane");         // [r10f] 1: a runner heading for the lamp veers round it (0: round 10)
+  WX.param("pane.beadsT1", 3000, 1000, 6000, 100, "pane");   // [r10f] T1's bead cap (the contract's knobs.beads 1500; T0 and T2-T4 keep theirs)
+  WX.param("pane.wave", 0.15, 0, 1.5, 0.05, "pane");     // [r10c] the storm's streams' grooves, their depth (glass px a unit of noise; 0: none)
+  WX.param("pane.waveRag", 0.12, 0, 0.3, 0.01, "pane");  // [r10c] the streams' meniscus: its raggedness (the creeping noise's share of the level)
+  WX.param("pane.waveSwell", 0.02, 0, 0.2, 0.01, "pane");   // [r10c] how much a passing groove swells a stream's edge (round 10 fix's waves: .14 at 22.7 Hz)
+  WX.param("pane.waveSoft", 0.15, 0, 1, 0.05, "pane");    // [r10c] a stream's water softens the view behind it (the 5-tap blur's weight; the dry glass is sharpened by pane.sharpen)
+  WX.param("pane.waveBand", 0.85, 0, 1, 0.05, "pane");    // [r10c fix] the streams' meniscus strip inside the contact line: how much of it images the world above (0: none)
+  WX.param("pane.waveTilt", 0.47, 0, 1, 0.02, "pane");    // [r10c fix] its view's tilt at the contact line (tangent: .47 = 25 deg, a ~45 deg contact angle), falling to 0 at the body
+  WX.param("pane.waveStrip", 5, 1, 12, 0.5, "pane");      // [r10c fix] the strip's width, glass px (5 = 2 mm)
+  WX.param("pane.waveLine", 0.38, 0, 0.8, 0.01, "pane");  // [r10c fix] the meniscus line's darkness on a fine render (round 10c .45)
+  const Cg = [1280, 820], glassU = new Float32Array([1280, 820, 1, 1]);
   /*@lab*/ WX.param("pane.debug", 0, 0, 3, 1, "pane"); /*@end*/   // lab: 1 the refracted uv, 2 the slope, 3 the lod
 
   /* ════════════════ the simulation (no GL; Node can run it: the pass's .makeSim) ════════════════ */
-  /* [r8] REAL SIZES. The glass is 0.5 m from the eye, and the view's 50 deg spans the user's 1150 CSS px tall view, so 1 CSS px
+  /* [r10] The px here are the glass's own, 0.41 mm as below; pane.zoom draws each over 2 CSS px (the window 0.25 m from the eye:
+     resize()), so the drops keep these sizes and look twice as big on the screen.
+     [r8] REAL SIZES. The glass is 0.5 m from the eye, and the view's 50 deg spans the user's 1150 CSS px tall view, so 1 CSS px
      is 2 x 0.5 m x tan 25 deg / 1150 = 0.41 mm of glass (DESIGN's 0.26 mm put the eye 0.32 m from it; round 3's "0.4-0.45 mm"
      is this at 1150-1080 px tall; the glass keeps CSS px on views from 1280 x 820 up, so a taller view reads a little farther).
      Water starts to run down vertical glass when its weight passes what contact-angle hysteresis holds (Furmidge):
@@ -379,7 +529,16 @@ WX.pass((function () {
     }
     /* [r8] the critical radius where (x, y) is: the glass's pinning there, less on a wet path and on streaming glass, never over
        rmax (3 mm) */
-    function rcl(x, y) { return Math.min(env.rmax, env.rc * env.rcK * pin(x, y) * (1 - 0.35 * wetAt(x, y))); }
+    /* [r10] NO STATIC DROP ON THE LIGHTHOUSE'S LAMP. With the window nearer the simulation's beads are 4x as many on the glass's
+       area (the tiers' caps hold for a quarter of the glass), and a bead sat on the lamp for 21 s of a minute at the cap (r9f's
+       beadcov.cjs: the lamp's point covered 40 % of the time; round 9 0-0.3 %). Round 9 kept the micro-drops off it (their
+       keep-out, pane.lampKeep glass px); now the simulation's too: no arrival is simulated whose drop would reach it, a trail
+       or a satellite drop is not shed onto it, and round it the glass holds a drop less (as a slick, clean patch does: the
+       critical size x .08 within pane.lampKeep, back to x 1 by 2.6 of it), so a bead that merges over it, or a runner that
+       stops there, runs on: what crosses the lamp moves. env.lampK 0 (the Node tests, no lighthouse): as round 9 */
+    const lampF = (x, y) => (env.lampK > 0 ? 0.08 + 0.92 * WX.util.smooth(1.2, 2.6, Math.hypot(x - env.lampX, y - env.lampY) / env.lampK) : 1);
+    const nearLamp = (x, y, r) => env.lampK > 0 && Math.hypot(x - env.lampX, y - env.lampY) < r + env.lampK;
+    function rcl(x, y) { return Math.min(env.rmax, env.rc * env.rcK * pin(x, y) * (1 - 0.35 * wetAt(x, y)) * lampF(x, y)); }
     function addSlider(x, y, r) {
       if (ns >= NS) return false;
       sx[ns] = x; sy[ns] = y; sr[ns] = r; sv[ns] = 0; svx[ns] = 0; sdir[ns * 2] = 0; sdir[ns * 2 + 1] = 1;
@@ -462,7 +621,7 @@ WX.pass((function () {
       }
       return false;
     }
-    const env = { precip: 0, wind: 1, lean: 0, spread: 0, stag: 0.35, dry: 0, capB: 3000, capS: 150, rate: 400, rc: 5.6, rmax: 7.3, rcK: 1, rmed: 2.0, sig: 0.55, amax: 5, slick: 1, storm: 0, filmTau: 3, age: 1 };
+    const env = { precip: 0, wind: 1, lean: 0, spread: 0, stag: 0.35, dry: 0, capB: 3000, capS: 150, rate: 400, rc: 5.6, rmax: 7.3, rcK: 1, rmed: 2.0, sig: 0.55, amax: 5, slick: 1, storm: 0, filmTau: 3, age: 1, lampX: -1e4, lampY: -1e4, lampK: 0, lampRun: 1 };
     function arrive() {
       let r = Math.exp(Math.log(env.rmed) + env.sig * gauss());
       if (r < 0.9) return;                           // [r3] the finest spray is the micro-drops' (GPU) layer
@@ -473,6 +632,7 @@ WX.pass((function () {
         if (dx * dx + dy * dy < rr * rr) { sr[i] = Math.cbrt(sr[i] * sr[i] * sr[i] + r * r * r); return; }
       }
       if (live >= env.capB && !touches(x, y, r)) return;
+      if (nearLamp(x, y, r)) return;                 // [r10] not on the lamp: as an arrival past the cap, never drawn
       const m = mergeAt(x, y, r, -1);
       /* [r8] over its critical size it runs, always (a slot is made for it; at worst it waits pinned for the next substep a
          slot is free, and then no wider than rmax: what would make it wider runs off with the streaming water unseen) */
@@ -490,7 +650,8 @@ WX.pass((function () {
         for (let k = 0; k < n; k++) {
           const ang = rnd() * 6.2832, dist = r * (1.6 + 1.6 * rnd());
           const sr0 = r * (0.18 + 0.17 * rnd());
-          if (sr0 > 0.45) addBead(m.x + Math.cos(ang) * dist, m.y + Math.sin(ang) * dist, sr0, 0, undefined, env.capB);
+          const qx = m.x + Math.cos(ang) * dist, qy = m.y + Math.sin(ang) * dist;
+          if (sr0 > 0.45 && !nearLamp(qx, qy, sr0)) addBead(qx, qy, sr0, 0, undefined, env.capB);
         }
       }
     }
@@ -505,7 +666,7 @@ WX.pass((function () {
            reaches 4-8 cm/s), and stops where the glass pins it again. Eased with tau 0.2 s: it visibly starts, it lurches */
         const wa = wetAt(x, y + r * 0.8);
         swet[i] += (wa - swet[i]) * Math.min(1, h / 0.1);
-        const rm = 0.7 * Math.min(env.rmax, rc * pin(x, y) * (1 - 0.35 * wa));
+        const rm = 0.7 * Math.min(env.rmax, rc * pin(x, y) * (1 - 0.35 * wa)) * lampF(x, y);   // [r10] x lampF: none comes to rest on the lamp
         /* on a wet path, and on a storm's streaming glass, it rides the water already there: up to ~4x faster (so a storm's
            runners cross the pane in seconds, as the glass streams, instead of crowding it) */
         const kv = KV * (1 + 1.5 * swet[i]) * env.slick;
@@ -535,8 +696,26 @@ WX.pass((function () {
         const steer = 1.5 * (wetAt(x + dw, ay) - wetAt(x - dw, ay)) + 1.2 * (wetAt(x + 2.5 * dw, ay + dw) - wetAt(x - 2.5 * dw, ay + dw));
         const bend = Math.max(-0.9, Math.min(0.9, mea * (1 - 0.7 * fol) + (steer - 14 * g) / (1 + sp / 80 * (1 - fol))));
         const wk = Math.max(0.6, Math.min(1.6, 4.5 / r)) * (1 + 0.35 * env.storm * (vnoise(t / 1.7 + sph[i] * 5, sph[i] * 2.3 + 40) - 0.5) * 2);
-        const vxT = sp * (bend + wk * (env.lean + env.spread * 2 * (x / W - env.stag)));
-        svx[i] += (vxT - svx[i]) * Math.min(1, h / 0.12);
+        let vxT = sp * (bend + wk * (env.lean + env.spread * 2 * (x / W - env.stag)));
+        /* [r10f] NONE RUNS OVER THE LIGHTHOUSE'S LAMP (REVIEW-10 P2: at 96 % a pair of fed channels lay across the lamp and smeared it
+           into red streaks for 3.4-3.7 s, at the cap the sheet's ribbons for up to 6.7 s). The glass round it is the clean spot
+           the drops already keep off (lampF): a runner whose head would pass the lamp's row within its half-width + the keep-out
+           + 3 px veers to pass it there, on the side it is already on, from up to 80 px above (as water parts round a dry patch),
+           so its track, and the channel the next runs follow, go by the lamp, not over it; once past its row it runs on as before */
+        let tauX = 0.12;
+        if (env.lampK > 0 && env.lampRun > 0) {
+          const ly = env.lampY - y;                                   // how far below it the lamp's row is (y down)
+          if (ly > -r && ly < 120 && sp > 0.5) {
+            const hw = Math.min(r, RW), clr = env.lampK + hw + 3, dxl = x - env.lampX;
+            const xp = dxl + (svx[i] / sp) * Math.max(ly, 0);      // where its present course meets the lamp's row
+            if (Math.abs(xp) < 1.2 * clr) {
+              const side = xp > 0.05 ? 1 : xp < -0.05 ? -1 : (sph[i] % 2 < 1 ? 1 : -1);
+              vxT = sp * Math.max(-1.6, Math.min(1.6, (side * 1.3 * clr - dxl) / Math.max(ly + hw, 6)));
+              tauX = 0.05;                                            // it answers the glass at once (a speeding runner lags otherwise)
+            }
+          }
+        }
+        svx[i] += (vxT - svx[i]) * Math.min(1, h / tauX);
         const dx = svx[i] * h, dy = sp * h, dl = Math.sqrt(dx * dx + dy * dy);
         sx[i] = x + dx; sy[i] = y + dy; smp[i] += dl / (45 * lam);   // [r9] the phase runs with the way (not with y: a speed change would sweep it)
         if (dl > 0.05) wetMark(sx[i], sy[i] - r * 0.3, Math.max(1.5, r * 0.3));
@@ -576,8 +755,8 @@ WX.pass((function () {
               const rb = sr[i] * Math.min(0.45, 0.09 + 0.16 * rnd() * rnd() + 0.5 * big) + 0.25;
               const V2 = sr[i] * sr[i] * sr[i] - rb * rb * rb;
               if (rb > 0.8 && V2 > 0 && live < env.capB + TRAIL) {
-                sr[i] = Math.cbrt(V2);
-                addBead(sx[i] - sdir[i * 2] * sr[i] * 1.2 + (rnd() - 0.5) * sr[i] * 0.9, sy[i] - sdir[i * 2 + 1] * sr[i] * 1.2, rb, 0.15 * rnd(), undefined, env.capB + TRAIL);
+                const r2 = Math.cbrt(V2), qx = sx[i] - sdir[i * 2] * r2 * 1.2 + (rnd() - 0.5) * r2 * 0.9, qy = sy[i] - sdir[i * 2 + 1] * r2 * 1.2;
+                if (!nearLamp(qx, qy, rb)) { sr[i] = r2; addBead(qx, qy, rb, 0.15 * rnd(), undefined, env.capB + TRAIL); }   // [r10] none shed onto the lamp
               }
             }
           }
@@ -747,7 +926,7 @@ WX.pass((function () {
       /*@lab*/
       /* [r8] tests/pane/r8: how drops left (EX), and the drops themselves (sizes, over-critical beads) */
       exits: () => EX,
-      drops: () => ({ bx, by, br, bf, bm, nb, sx, sy, sr, sv, ns, rcl, FR, RW }),
+      drops: () => ({ bx, by, br, bf, bm, nb, sx, sy, sr, sv, svx, ns, rcl, FR, RW }),
       /*@end*/
     };
   }
@@ -758,6 +937,9 @@ WX.pass((function () {
      could leave the last runners out once a trail took the store past the bead cap). 8 floats a row (fill()) */
   const MAXI = 6940, IROW = 8;
   let P = {}, hmap = null, hfb = null, film = null, ffb = null, mist = [null, null], mfb = [null, null], mcur = 0;
+  let sheetT = null, sheetFb = null, sheetOk = false;   // [r10c] the streams' level map (pane.sheetLv), made once a size
+  let sheetLean = 0, leanSet = false;                    // [r10c] the streams' paths' lean: the wind's, without its gusts
+  const sheetP = new Float32Array(4), U_sheet = { uRainNoise: null, uSP: null, uGl: new Float32Array(2) };
   let ibuf = null, ivao = null, tbuf = null, tvao = null, quad = null;
   let sim = null, seeded = false, wasStill = false, stillPrecip = -1, mapScale = 1, fresh = true;
   const inst = new Float32Array(MAXI * IROW), trk = new Float32Array(4096 * 6);
@@ -769,13 +951,13 @@ WX.pass((function () {
   /*@lab*/ const heapLog = new Float64Array(256), simMs = new Float32Array(240); let simN = 0; /*@end*/
   const U = {
     cap: { uMap: new Float32Array(4), uRimFix: 1 },
-    micro: { uFilm: null, uGrid: new Float32Array(4), uFirst: new Float32Array(2), uGlass: null, uDry: 0, uMs: new Float32Array(3), uLampG: new Float32Array(4) },
+    micro: { uFilm: null, uGrid: new Float32Array(4), uFirst: new Float32Array(2), uGlass: null, uDry: 0, uMs: new Float32Array(3), uLampG: new Float32Array(4), uRainNoise: null, uSheetL: new Float32Array(3) },
     decay: { uK: 1 },
     seg: { uMap: new Float32Array(4) },
     mseg: { uMap: new Float32Array(4) },
     mist: { uPrev: null, uK: new Float32Array(2), uDecay: 0 },
   };
-  const mapPx = new Float32Array(4), filmPx = new Float32Array(4), on = new Float32Array(4);
+  const mapPx = new Float32Array(4), filmPx = new Float32Array(4), on = new Float32Array(4), paneLamp = new Float32Array(4), paneWave = new Float32Array(4), paneBand = new Float32Array(4);
   const CAP = `
     /* the spherical cap of contact angle theta: h(rho) = (sqrt(Rs^2 - rho^2) - Rs cos(theta)) r, Rs = 1/sin(theta).
        [r3] 60 deg (rain on window glass pins at 40-90 deg; round 2's 49 left no ring past the critical angle):
@@ -824,7 +1006,14 @@ WX.pass((function () {
        the runs there now lean ~35 deg and each its own way (sliders(): wk, the flutter, the meander) */
     e.spread = onshore * 0.55 * u * u * WX.util.smooth(0.3, 0.9, W.storm + 0.3 * W.precip);
     e.dry = 1 - WX.util.smooth(0.03, 0.12, W.precip);
-    e.capB = Math.min(knobs.beads, 6000);
+    /* [r10f] T1 holds pane.beadsT1 (3000) beads on the user's glass, the contract's knobs.beads 1500: with the window nearer
+       (pane.zoom 2) the simulation's glass is a quarter of round 9's and each tier's cap holds for that quarter, so at 1500 the
+       user's own default (Chrome on Intel, T1, 1920 x 1150: 960 x 575 glass px) showed half the RTX's beads at 85 % (REVIEW-10 P4:
+       14 bright blobs a 100 x 100 px against 30). As a density, not a count: the same beads per area of glass on a smaller view,
+       so at 1280 x 820 (640 x 410 glass px, the frame budget's binding case) it is round 10's 1500 and the storm's drops slot
+       pays nothing there; at most 3000 on a larger one. The JS for the doubled store on the user's glass: T2's, +~.08 ms a frame
+       at 96 % (tests/pane/r8/steptime.cjs); T0 (Firefox's storm tier) keeps 1000 */
+    e.capB = Math.min(Math.max(knobs.beads, knobs.name === "T1" ? Math.min(p("pane.beadsT1"), Math.round(p("pane.beadsT1") * area / (960 * 575))) : 0), 6000);
     /* [r3] a few long rivulets, not a pane of runners: about 14 per Mpx at the cap (a storm), fewer in rain.
        [r8] The tier's cap (40-300): how many run is the physics' (a drop over its critical size runs, always); with the sizes
        real, a storm keeps ~60-120 running on the user's 2.2 Mpx (tests/pane/r8) */
@@ -842,11 +1031,18 @@ WX.pass((function () {
        raindrops of ~1 mm), sigma .45, at most 5 px (a 2.5 mm raindrop): of the drops the simulation takes (over 0.9 px,
        raindrops over ~0.5 mm) ~5 % are 2 mm raindrops or more (3.9 px), where Marshall-Palmer at 25 mm/h has ~4 %; round 7's
        2.2 / .6 made it 12 %, a big drop landing every few seconds in a 640 x 400 crop (out/P/a2/u85-start-f263.jpg) */
-    e.rmed = 1.9 - 0.4 * W.storm; e.sig = 0.45; e.amax = 5;
+    /* [r10] 1.9 - .1 storm (round 9 1.9 - .4 storm): heavy rain brings the larger raindrops (Marshall-Palmer's median volume
+       diameter grows with the rate), and the storm glass's drops were a fine even field */
+    e.rmed = 1.9 - 0.1 * W.storm; e.sig = 0.45; e.amax = 5;
   }
   function envFrom(F, R) {
     const W = F.W, wn = F.wind || WX.windAt(W, F.t), C = Cg;
     envOf(sim.env, W, wn, R.knobs, R.p, C[0] * C[1]);
+    /* [r10] the lighthouse's lamp in the glass's px, y down (R.beacon.uv, contract section 10: unjittered, y up), for the
+       simulation's keep-out (makeSim's lampF); none while there is no lighthouse or it is off the view */
+    const B = R.beacon, e = sim.env, lon = B && B.uv && B.uv[0] > -0.5 && (B.on || 0) > 0.5;
+    e.lampK = lon ? R.p("pane.lampKeep") : 0; e.lampX = lon ? B.uv[0] * C[0] : -1e4; e.lampY = lon ? (1 - B.uv[1]) * C[1] : -1e4;
+    e.lampRun = R.p("pane.lampRun");
   }
   function stampTracks(R, src, n) {
     const gl = R.gl;
@@ -860,6 +1056,12 @@ WX.pass((function () {
     gl.bindVertexArray(tvao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.bindVertexArray(null);
     gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND);
   }
+  /* [r10] the storm's streaming sheet's strength and lean (fill(), and the micro-drops' mask) */
+  const rainU = {};
+  const sheetOf = (W, R) => WX.util.smooth(0.6, 0.97, W.precip) * (0.35 + 0.65 * W.storm) * R.p("pane.sheet");
+  const leanOf = () => Math.max(-0.9, Math.min(0.9, sim.env.lean + sim.env.spread * 2 * (0.5 - sim.env.stag)));
+  /* [r10f] the reach round the lighthouse's lamp over which the storm's streams thin (glass px; 0 with no lighthouse or off the view) */
+  const lampSheetOf = (R) => { const B = R.beacon; return B && B.uv && B.uv[0] > -0.5 ? R.p("pane.lampSheet") * WX.util.smooth(0.3, 0.7, B.on || 0) : 0; };
   /* the library's uniforms, for post's view program and the rain's streaks */
   function fill(u, F, R) {
     const pyr = R.priv.pyr, lim = R.priv.lim;
@@ -868,8 +1070,12 @@ WX.pass((function () {
     u.uLimK = lim ? lim.tex : null;
     u.uMapPx = mapPx; u.uFilmPx = filmPx; u.uOn = on; u.uGlass = glassU;
     const W = F.W;
-    u.uSheet = WX.util.smooth(0.6, 0.97, W.precip) * (0.35 + 0.65 * W.storm) * R.p("pane.sheet");
-    u.uSheetLean = Math.max(-0.9, Math.min(0.9, sim.env.lean + sim.env.spread * 2 * (0.5 - sim.env.stag)));
+    u.uSheet = sheetOk ? sheetOf(W, R) : 0;
+    u.uSheetLvT = sheetT; u.uSheetLvP = sheetP;   // [r10c]
+    u.uSheetLean = leanSet ? sheetLean : leanOf();
+    { const B = R.beacon, k = lampSheetOf(R); paneLamp[0] = k > 0 ? B.uv[0] : -1; paneLamp[1] = k > 0 ? B.uv[1] : -1; paneLamp[2] = k; u.uPaneLamp = paneLamp; }
+    paneWave[0] = R.p("pane.wave"); paneWave[1] = R.p("pane.waveRag"); paneWave[2] = R.p("pane.waveSwell"); paneWave[3] = R.p("pane.waveSoft"); u.uPaneWave = paneWave;   // [r10c]
+    paneBand[0] = R.p("pane.waveBand"); paneBand[1] = R.p("pane.waveTilt"); paneBand[2] = R.p("pane.waveStrip"); paneBand[3] = R.p("pane.waveLine"); u.uPaneBand = paneBand;   // [r10c fix]
     on[0] = lastN > 0 || microE > 0.002 ? 1 : 0;
     on[1] = filmT < 10 * sim.env.filmTau ? 1 : 0;       // the film decays with tau env.filmTau: e^-10 after ten of them
     on[2] = runs.mistE > 0.001 || (W.mist || 0) > 0.001 ? 1 : 0;
@@ -881,7 +1087,7 @@ WX.pass((function () {
     name: "pane",
     makeSim, envOf,
     *build(R) {
-      hmap = hfb = film = ffb = null; mist = [null, null]; mfb = [null, null]; fresh = true;
+      hmap = hfb = film = ffb = null; mist = [null, null]; mfb = [null, null]; fresh = true; sheetT = sheetFb = null; sheetOk = false;
       const gl = R.gl;
       P.cap = R.program("pane.cap", { vs: RIMK + `
         layout(location = 0) in vec2 aPos; layout(location = 1) in vec4 aI0; layout(location = 2) in vec4 aDir;
@@ -950,7 +1156,8 @@ WX.pass((function () {
         uniform float uDry;                             // [r9] s since the rain ended (0 while it rains; at most 90)
         uniform vec3 uMs;                               // [r9f] x map px per glass px, y the 8 px layer's share, z the rim fix (0/1)
         uniform vec4 uLampG;                            // [r9f] the lighthouse's lamp: xy glass px (y up), z the keep-out px, w its weight
-        out vec2 vQ; flat out float vR, vF;
+        uniform sampler2D uRainNoise; uniform vec3 uSheetL;   // [r10] the storm's sheet (paneView's): x its strength, y its lean; z the storm
+        out vec2 vQ; flat out float vR, vF;` + PANE_SN + PANE_SHEET + `
         void main() {
           float id = float(gl_InstanceID) + uFirst.x;
           bool l2 = id >= uGrid.x;
@@ -964,7 +1171,9 @@ WX.pass((function () {
           /* [r3] the cheap tests first: most cells are empty, and they skip the film's fetch. [r9] And no drop lands once the rain
              has ended: a life that began less than uDry s ago is not drawn (the ones that were there dry, below) */
           if (h.y >= a || ph >= DUTY || ph * per < uDry) { gl_Position = vec4(2., 2., 2., 1.); return; }
-          float r = l2 ? .9 * pow(rmax / .9, g.x) : mix(.45, rmax, g.x * g.x);   // [r3] the second layer log-uniform .9-3.4 px
+          /* [r3] the second layer log-uniform .9-3.4 px. [r10] From .9 + .5 storm: a storm's static drops are the larger ones (its
+             small ones are swept, merged or blown off within seconds); the storm eases in over a minute, so a drop grows over it */
+          float r0 = l2 ? .9 + .5 * uSheetL.z : .45, r = l2 ? r0 * pow(rmax / r0, g.x) : mix(.45, rmax, g.x * g.x);
           vec2 ctr = c * cell - (l2 ? 2.5 : 0.) + vec2(r) + g.yz * (cell - 2. * r);   // CSS px, y up
           /* [r8] down to the film's faint edge (its bilinear texels reach ~2 px past the track's ridge): a runner took them up
              across most of its head (.15-.5 left all but those under the ridge to show through after it); they come back
@@ -987,6 +1196,16 @@ WX.pass((function () {
              the keep-out of the lamp's centre (the simulation's beads and runners still cross it); a static choice, nothing
              appears or goes */
           f *= 1. - uLampG.w * (1. - smoothstep(r + .5 * uLampG.z, r + uLampG.z, length(ctr - uLampG.xy)));
+          /* [r10] none where the storm's sheet streams (paneView's mask, its fixed paths: the water there is one moving film, and
+             the view dissolves the simulation's beads in it too); it follows the eased reading, so a drop there flattens over
+             tens of seconds as the storm comes, and comes back as it goes */
+          if (uSheetL.x > 0.) {
+            /* [r10f] its streams (paneSheetLv, as paneView's sheetS), and over its whole paths as round 10 (the water of the pane above
+               has run over them: their finest spray between the streams read as a grain of bright specks over the surf) */
+            float path;
+            float sv = paneSheetLv(vec2(ctr.x + uSheetL.y * ctr.y, ctr.y), uGlass.xy, ctr.y / uGlass.y, path) + (min(uSheetL.x, 1.) - 1.) * .28;
+            f *= 1. - .9 * max(smoothstep(-.02, .06, sv) * min(1., 3. * uSheetL.x), smoothstep(.12, .7, path) * min(uSheetL.x, 1.));
+          }
           if (f < .002) { gl_Position = vec4(2., 2., 2., 1.); return; }
           r *= 1. - .45 * smoothstep(.6, 1., ud);
           vec2 p = ctr + aPos * (r + .75);
@@ -1056,7 +1275,25 @@ WX.pass((function () {
           float dd = length(pa - ba * h), r = vW.x * .5;
           o = vec4(0., 1. - smoothstep(r * .6, r + 1.5, dd), 0., 1.);
         }` });
-      yield* R.wait(P.cap, P.micro, P.decay, P.seg, P.mist, P.mistSeg);
+      /* [r10c] THE STREAMS' LEVEL MAP: paneSheetLv and its slope (central differences over a glass px, from the level without its
+         shortcut off the paths, so the slope is smooth there too) at every texel of the sheet's own sheared coordinates (x' = x +
+         lean y over lean -.9..9, and y; 2 glass px a texel). Static: drawn once a size (its 10 noise taps a texel never in a
+         frame's budget), read by paneView with one bilinear tap */
+      P.sheetLv = R.program("pane.sheetLv", { fs: `
+        uniform sampler2D uRainNoise; uniform vec4 uSP; uniform vec2 uGl; out vec4 o;` + PANE_SN + `
+        float lvF(vec2 p, out float path) {
+          float m = paneSn(vec2(p.x / uGl.y * 3.3 + 1.7, p.y / uGl.y * 1.2 + 9.));
+          path = smoothstep(.2, .62, m + .12 - .3 * smoothstep(.15, .85, p.y / uGl.y));
+          return paneSn(vec2(p.x / 46. + 1.6 * m + 4.3, p.y / 260. + 17.1)) - .47 - .6 * (1. - path);
+        }
+        void main() {
+          vec2 p = vec2(uSP.x + gl_FragCoord.x * uSP.y, gl_FragCoord.y * uSP.y);
+          float path, q;
+          float lv = lvF(p, path);
+          float gx = lvF(p + vec2(1., 0.), q) - lvF(p - vec2(1., 0.), q), gy = lvF(p + vec2(0., 1.), q) - lvF(p - vec2(0., 1.), q);
+          o = vec4(path > 0. ? lv : -1., .5 * gx, .5 * gy, path);      // as paneSheetLv: -1 off the paths
+        }` });
+      yield* R.wait(P.cap, P.micro, P.decay, P.seg, P.mist, P.mistSeg, P.sheetLv);
       quad = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -1081,14 +1318,24 @@ WX.pass((function () {
       if (hmap) { gl.deleteTexture(hmap.tex); gl.deleteFramebuffer(hfb.fb); hmap = hfb = null; }
       /* [r4] the glass in its own px: a view smaller than 1280 x 820 shows the same window (the scene's field), so the
          drops shrink with it (pane.glass: the smallest scale, a phone); larger views keep CSS px (round 3's look) */
-      const Cc = R.size.C, gs = Math.min(1, Math.max(R.p("pane.glass"), Math.min(Cc[0], Cc[1] * 1.56) / 1280));
-      Cg[0] = Cc[0] / gs; Cg[1] = Cc[1] / gs; glassU[0] = Cg[0]; glassU[1] = Cg[1]; glassU[2] = 1 / gs;
+      /* [r10] THE WINDOW NEARER (pane.zoom 2): the glass's px stay 0.41 mm (makeSim's header: every size, speed and time of the
+         simulation and the micro-drops is in them, unchanged), and a glass px is drawn over zoom CSS px. The user's panel shows
+         the view's 50 deg in about 22 deg of their sight (the 1150 CSS px tall page is ~20.7 cm on a 16 in 2560 x 1600 panel
+         at ~0.5 m), so at round 9's 0.41 mm per CSS px every drop looked half its real angular size; at 0.205 mm per CSS px a
+         drop is drawn about its real size on that panel (a CSS px there is ~0.18 mm; on a 27 in 2560 x 1440 at 1x ~0.23 mm):
+         the window 0.25 m from the eye in the view's 50 deg, as win-gondola's beads at the same share of the view
+         (notes/pane.md, Round 10) */
+      const zoom = R.p("pane.zoom");
+      const Cc = R.size.C, gs = zoom * Math.min(1, Math.max(R.p("pane.glass"), Math.min(Cc[0], Cc[1] * 1.56) / 1280));
+      Cg[0] = Cc[0] / gs; Cg[1] = Cc[1] / gs; glassU[0] = Cg[0]; glassU[1] = Cg[1]; glassU[2] = 1 / gs; glassU[3] = zoom;
       const C = Cg;
       mapScale = Math.min(Math.max(1, S[0] / C[0]), 2048 / C[0]);
       const mw = Math.max(16, Math.round(C[0] * mapScale)), mh = Math.max(16, Math.round(C[1] * mapScale));
       hmap = G.tex2D(mw, mh, "r16f"); hfb = G.fbo([hmap]);
-      const fw = Math.max(8, Math.round(C[0] / 2)), fh = Math.max(8, Math.round(C[1] / 2));
-      const qw = Math.max(8, Math.round(C[0] / 4)), qh = Math.max(8, Math.round(C[1] / 4));
+      /* [r10] the film and the mist keep their CSS resolution (a texel 2 and 4 CSS px, as round 9's): in glass px they would
+         coarsen with the zoom */
+      const fw = Math.max(8, Math.round(Cc[0] / 2)), fh = Math.max(8, Math.round(Cc[1] / 2));
+      const qw = Math.max(8, Math.round(Cc[0] / 4)), qh = Math.max(8, Math.round(Cc[1] / 4));
       const keep = film && ffb && ffb.w === fw && ffb.h === fh && mist[0] && mfb[0] && mfb[0].w === qw && mfb[0].h === qh;
       if (!keep) {
         for (const t of [film, mist[0], mist[1]]) if (t) gl.deleteTexture(t.tex);
@@ -1098,13 +1345,25 @@ WX.pass((function () {
         for (const f of [ffb, mfb[0], mfb[1]]) { R.bind(f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
       }
       sim.resize(C[0], C[1]);
+      /* [r10c] the streams' level map over the sheared x' = x + lean y of every lean (-.9..9) and y, 2 glass px a texel (more on
+         a view whose map would pass 2048 texels); remade on the next frame that streams when the glass's size changes (a tier
+         change keeps it, as it keeps the film) */
+      {
+        const x0 = -0.9 * C[1] - 8, xw = C[0] + 1.8 * C[1] + 16, ts = Math.max(2, xw / 2048, (C[1] + 4) / 2048);
+        const sw = Math.ceil(xw / ts), sh = Math.ceil((C[1] + 4) / ts);
+        if (!sheetT || sheetT.w !== sw || sheetT.h !== sh || sheetP[0] !== Math.fround(x0)) {
+          if (sheetT) { gl.deleteTexture(sheetT.tex); gl.deleteFramebuffer(sheetFb.fb); }
+          sheetT = G.tex2D(sw, sh, "rgba16f"); sheetFb = G.fbo([sheetT]); sheetOk = false;
+          sheetP[0] = x0; sheetP[1] = ts; sheetP[2] = 1 / (sw * ts); sheetP[3] = 1 / (sh * ts);
+        }
+      }
       U.cap.uMap.set([mapScale, mapScale, 1 / mw, 1 / mh]);
       const c1 = Math.ceil(C[0] / 5), r1 = Math.ceil(C[1] / 5), c2 = Math.ceil(C[0] / 8) + 1, r2 = Math.ceil(C[1] / 8) + 1;
       U.micro.uGrid.set([c1 * r1, c1, c2, 0]); microN = c1 * r1 + c2 * r2;
       U.seg.uMap.set([fw / C[0], fh / C[1], 1 / fw, 1 / fh]);
       U.mseg.uMap.set([qw / C[0], qh / C[1], 1 / qw, 1 / qh]);
       mapPx.set([mapScale, mapScale, 1 / mw, 1 / mh]);
-      filmPx[0] = 1 / fw; filmPx[1] = 1 / fh;
+      filmPx[0] = 1 / fw; filmPx[1] = 1 / fh; filmPx[3] = fw / C[0];   // [r10] w: film texels per glass px (round 9 .5)
       if (!keep) fresh = true;
       R.priv.pane = { sim, hmap, film, mist, fill };
       /*@lab*/
@@ -1125,6 +1384,16 @@ WX.pass((function () {
       drops(R, F) {
         const gl = R.gl, C = Cg;
         envFrom(F, R);
+        /* [r10c] the streams' level map (pane.sheetLv), once a size, on the first frame the storm's sheet is on and the rain's noise
+           texture is there; until then paneView draws no stream (fill(): uSheet 0) */
+        if (!sheetOk && sheetT && sheetOf(F.W, R) > 0) {
+          if (R.priv.rainFill) R.priv.rainFill(rainU, F, R);
+          if (rainU.uRainNoise) {
+            U_sheet.uRainNoise = rainU.uRainNoise; U_sheet.uSP = sheetP; U_sheet.uGl[0] = C[0]; U_sheet.uGl[1] = C[1];
+            gl.disable(gl.BLEND);
+            R.draw(P.sheetLv, sheetFb, U_sheet); sheetOk = true;
+          }
+        }
         /*@lab*/ const t0 = performance.now(); /*@end*/
         /* the steady state: seeded on the first frame and whenever a still asks for a new state */
         const stillNew = F.still && (!wasStill || Math.abs(F.W.precip - stillPrecip) > 0.01);
@@ -1133,6 +1402,13 @@ WX.pass((function () {
         wasStill = !!F.still;
         const dt = F.still ? 0 : Math.min(F.dt || 0, 0.1);
         if (!ahead) sim.step(dt);
+        /* [r10c] THE STREAMS STAY ON THEIR PATHS IN A GUST. The sheet's paths lean with the wind along the glass (the shear x + lean
+           y), and leanOf() swings with the gusts (7-30 s, +-20 % of the wind in a storm): the whole pattern of streams slid
+           sideways, up to ~1 CSS px a frame half way up the glass (.0015 of lean a frame at 96 %: tests/pane/r10c/lean.cjs),
+           every stream, its lens and its meniscus with it. Wet paths on glass are where the water has run, not where the wind
+           is now: they follow the wind's lean eased over 20 s (a 7 s gust x .06, the 30 s one x .23); the runners keep the
+           gusts (sliders()). A still, the first frame and a run-ahead take the lean as it is */
+        { const lt = leanOf(); sheetLean = !leanSet || F.still || ahead ? lt : sheetLean + (lt - sheetLean) * (1 - Math.exp(-dt / 20)); leanSet = true; }
         /*@lab*/
         /* the simulation's JS time (tests/pane: drops JS p95 <= 0.8 ms) */
         simMs[simN++ % simMs.length] = performance.now() - t0;
@@ -1150,7 +1426,9 @@ WX.pass((function () {
            has ended the density holds and the dryness clock (microD: s since the rain ended) dries every drop where it is over
            its own (15 + 9 r) s (the micro VS); when they have all gone (60 s) the layer goes with them, unseen. The clock runs
            back at 10 s a second when it rains again, and is 0 at once if nothing is left to re-wet */
-        const microT = Math.pow(WX.util.smooth(0.05, 0.9, F.W.precip), 0.8) * R.p("pane.micro") * (0.5 + 0.3 * WX.util.smooth(0.55, 1, F.W.precip));
+        /* [r10] x (1 - .45 storm): a storm's glass is runs, sheets and the larger beads, not round 9's even field of small ones (at
+           96 % every 8 px cell held one: REVIEW-9b 2.3, "an even dotted overlay") */
+        const microT = Math.pow(WX.util.smooth(0.05, 0.9, F.W.precip), 0.8) * R.p("pane.micro") * (0.5 + 0.3 * WX.util.smooth(0.55, 1, F.W.precip)) * (1 - 0.45 * F.W.storm);
         if (sim.env.dry > 0.5) microD = Math.min(90, microD + dt);
         else microD = microE < 0.003 ? 0 : Math.max(0, microD - 10 * dt);
         if (microT >= microE) microE += (microT - microE) * (1 - Math.exp(-dt / 8));
@@ -1179,7 +1457,10 @@ WX.pass((function () {
         stampTracks(R, sim.tracks, sim.nTracks());
         /* the height map: micro-drops, then every bead and running drop (MAX of exp(h)) */
         R.bind(hfb);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        /* [r10] cleared to exp(0) = 1, the dry glass's own value (round 9: 0): a bilinear tap across a drop's edge then reads
+           its height going smoothly to 0 there, where between 0 and exp(h) it was 0 for up to half a texel inward and stepped
+           with the edge's sub-texel phase (a dotted outline at 2x, crawling under a runner) */
+        gl.clearColor(1, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
         if (microE > 0.002) {
           /* [r3] below pane.microFine's tier the 5 px layer (radii .45-1.6 px, mostly under a pixel's worth of
@@ -1190,6 +1471,9 @@ WX.pass((function () {
           const B = R.beacon, lg = U.micro.uLampG, lon = B && B.uv && B.uv[0] > -0.5 ? Math.min(1, Math.max(0, B.on || 0)) : 0;
           lg[0] = lon ? B.uv[0] * C[0] : -1e4; lg[1] = lon ? B.uv[1] * C[1] : -1e4; lg[2] = R.p("pane.lampKeep"); lg[3] = lg[2] > 0 ? lon : 0;
           U.micro.uFirst[0] = fineE > 0.002 ? 0 : U.micro.uGrid[0]; U.micro.uFirst[1] = fineE;
+          /* [r10] the storm's sheet, as paneView draws it (fill()), and the rain's noise it is made of */
+          if (R.priv.rainFill) R.priv.rainFill(rainU, F, R);
+          U.micro.uRainNoise = rainU.uRainNoise || null; U.micro.uSheetL[0] = sheetOf(F.W, R); U.micro.uSheetL[1] = sheetLean; U.micro.uSheetL[2] = F.W.storm;
           P.micro.use(); R.gpu.uniforms(P.micro, U.micro);
           gl.bindVertexArray(mvao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, microN - U.micro.uFirst[0]); gl.bindVertexArray(null);
         }

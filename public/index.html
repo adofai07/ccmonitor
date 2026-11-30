@@ -8727,11 +8727,13 @@ setInterval(() => { if (weather && weatherOn() && document.visibilityState !== "
    under an overcast, .64 under a clear sky and .82 over the sun's path on the water. A cell's L is
    its mean, or a share of its brightest tap where that is more: a narrow bright thing, the sun's
    path above all, hardly moves a cell's mean but stands right under the words. The header and the
-   limit share the top pool's strength, the rule and the cost strip the foot's; a value is written
-   only when it moves by .02 or more, and CSS eases it over 1.5 s. The meter leaves lightning out, so
-   from the band's third quarter on, where the view's lightning starts, every pool stands .15 deeper:
-   a flash then lights the view behind the words without the pools having to move. */
-const WX_POOL = { lo: .24, k: .9, hi: .82, step: .02, peak: .6, flash: .15 };
+   limit share the top pool's strength, the rule and the cost strip the foot's. The top pool takes
+   .96 L where the foot's takes .9: its labels lie over the sky, which at a low sun or through the
+   mist can be brighter behind a line of small type than its cell's mean. A value is written only
+   when it moves by .02 or more, and CSS eases it over 1.5 s. The meter leaves lightning out, so
+   from the band's third quarter on, where the view's lightning starts, every pool stands .15
+   deeper: a flash then lights the view behind the words without the pools having to move. */
+const WX_POOL = { lo: .24, k: .9, kTop: .96, hi: .82, step: .02, peak: .6, flash: .15 };
 const wxPool = { top: null, bot: null };
 /* whether the hottest reading has reached the third quarter of the warning band, where strikes begin */
 function wxStormy() {
@@ -8751,7 +8753,7 @@ function wxScrim(grid, peak) {
   const cell = (i) => (peak && peak.length >= 32 ? Math.max(grid[i], WX_POOL.peak * peak[i]) : grid[i]);
   const deeper = wxStormy() ? WX_POOL.flash : 0;
   const W = innerWidth, H = innerHeight;
-  const under = (els) => {
+  const under = (els, k) => {
     let L = 0;
     for (const el of els) {
       if (!el || el.offsetParent === null) continue;
@@ -8761,7 +8763,7 @@ function wxScrim(grid, peak) {
       const c0 = clamp(Math.floor((r.left / W) * 4), 0, 3), c1 = clamp(Math.floor(((r.right - 1) / W) * 4), 0, 3);
       for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) L = Math.max(L, cell(y * 4 + x));
     }
-    return clamp(WX_POOL.lo + WX_POOL.k * L + deeper, WX_POOL.lo, WX_POOL.hi);
+    return clamp(WX_POOL.lo + k * L + deeper, WX_POOL.lo, WX_POOL.hi);
   };
   const root = document.documentElement;
   const put = (name, key, v) => {
@@ -8769,8 +8771,8 @@ function wxScrim(grid, peak) {
     wxPool[key] = v;
     root.style.setProperty(name, v.toFixed(3));
   };
-  put("--wx-top", "top", under([document.querySelector(".top"), document.querySelector(".glass")]));
-  put("--wx-bot", "bot", under([document.querySelector(".rule"), document.querySelector(".cost")]));
+  put("--wx-top", "top", under([document.querySelector(".top"), document.querySelector(".glass")], WX_POOL.kTop));
+  put("--wx-bot", "bot", under([document.querySelector(".rule"), document.querySelector(".cost")], WX_POOL.k));
 }
 
 /* ── the place: where the sky is computed for, from the time zone alone ──

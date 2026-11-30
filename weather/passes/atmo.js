@@ -37,7 +37,15 @@
 WX.lib("atmo", `
 const vec3 ATM_RAY = vec3(5.802, 13.558, 33.1) * 1e-3;
 const float ATM_MIE_S = 3.996e-3, ATM_MIE_A = .444e-3;
-const vec3 ATM_OZONE = vec3(.650, 1.881, .085) * 1e-3;
+/* [A r10c] THE OZONE OVER THE sRGB PRIMARIES, NOT AT THREE WAVELENGTHS (REVIEW-10 / 10b A: a violet twilight; the user chose the blue
+   one, 2026-11-29). Hillaire's (.650, 1.881, .085)e-3 are the Serdyuchenko / Gorshelev 233 K cross-section (Bruneton's 10 nm table, 300 DU)
+   sampled at 680 / 550 / 440 nm: green three times red. Weighted by D65 x the sRGB colour matching functions (what a spectral renderer's
+   (1, 1, 1) sees) the Chappuis band, peaking at 600-610 nm inside red's response, takes more red than green: (2.5-2.9, 1.6-1.8, ~0)e-3
+   (tests/sky/r10c/ozone.py; notes/sky.md "Round 10c"). After sunset the dome's light has crossed the layer edge-on, so the old values
+   turned the whole twilight dome and every cloud it lights violet (243-283 deg); these turn it blue (224-232) over an orange band.
+   A1's band average (2.2, 1.9, .1): the full band average turns the afterglow's orange-to-blue transition green in this three-
+   wavelength sky (its Rayleigh is 680 nm's, under the band average in red), this one keeps it neutral */
+const vec3 ATM_OZONE = vec3(${(function () { let v = "2.2, 1.9, .1"; /*@lab*/ const q = new URLSearchParams(location.search).get("p.sky.oz"); if (q) v = q; /*@end*/ return v; })()}) * 1e-3;
 const float ATM_G = .8;
 /* scattering (rgb Rayleigh, a particles) and extinction at altitude h km; kF scales the weather's fog */
 void atmMediumF(float h, float kF, out vec3 scR, out float scM, out vec3 ext) {
