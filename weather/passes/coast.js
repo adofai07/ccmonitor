@@ -552,7 +552,7 @@ WX.pass((function () {
       float b = sin(q.y * 1.13 + 1.4 * sin(q.x * .71 - t * w * 41.) - t * w * 47.);
       float c = sin((q.x + q.y) * .77 + 1.2 * sin((q.x - q.y) * .61 + t * w * 29.) - t * w * 61.);
       float m = (a + b + c) / 3.;
-      return .35 + 2.2 * pow(1. - abs(m), 7.);
+      return .35 + 2.2 * pow(max(1. - abs(m), 0.), 7.);     // [r12] (a sin past 1 by its rounding: no negative base)
     }
     /* rough: the material's roughness before wetness and before the specular AA; kern: the AA kernel (the
        screen-space variance of the normal), added after wetness has smoothed the surface */
@@ -573,7 +573,7 @@ WX.pass((function () {
       float NoL = dot(n, Ld), nl = max(NoL, 0.), NoV = max(dot(n, v), 1e-4);
       vec3 h = normalize(Ld + v);
       float NoH = max(dot(n, h), 0.), VoH = max(dot(v, h), 0.);
-      vec3 F = F0 + (1. - F0) * pow(1. - VoH, 5.);
+      vec3 F = F0 + (1. - F0) * pow(max(1. - VoH, 0.), 5.);    // [r12] (a cosine past 1 by rounding: no negative base)
       vec3 r = (dif * (1. - F) / PI + cstD(NoH, a2) * cstV(NoV, nl, a2) * F * comp) * nl;
       if (thin > 0.) {          // a thin sheet lit from behind: diffuse transmission and a forward lobe toward the light
         /* sailcloth and leaves pass a good part of the light, most of it forward: a low sun 30 deg off the line
@@ -624,7 +624,8 @@ WX.pass((function () {
             vec2 ctr = cc + .5 + (wxHash22(cc) - .5) * .7;
             float per = 240. / (160. + floor(wxHash12(cc + 7.) * 80.)), ph = fract(uTime.y / per + wxHash12(cc + 3.));
             float r = length(g - ctr), wv = ph * 1.4;
-            float ring = sin((r - wv) * 28.) * exp(-pow((r - wv) * 6., 2.)) * (1. - ph) * (1. - ph);
+            float w6 = (r - wv) * 6.;                          // [r12] the square a product: a negative base's power is NaN on Metal
+            float ring = sin((r - wv) * 28.) * exp(-w6 * w6) * (1. - ph) * (1. - ph);
             rn += (g - ctr) / max(r, 1e-3) * ring * uWx1.y;
           }
           n = normalize(mix(n, normalize(vec3(-rn.x * .35, 1., -rn.y * .35)), puddle));
@@ -723,7 +724,7 @@ WX.pass((function () {
       float film = smoothstep(.45, .9, wet) * smoothstep(.1, .55, ng.y) * step(s.kind, 1.5) * (1. - puddle) * smoothstep(350., 250., dist);
       if (film > .01 && (cut & 16) == 0) {
         vec3 nf = normalize(mix(n, ng, .6));
-        float Ff = .02 + .98 * pow(1. - max(dot(nf, v), 1e-3), 5.);
+        float Ff = .02 + .98 * pow(max(1. - max(dot(nf, v), 1e-3), 0.), 5.);   // [r12] (a cosine past 1 by rounding: no negative base)
         vec3 Rf = reflect(rd, nf);
         vec3 Lf = cstAmb(clamp(Rf.y * .5 + .5, 0., 1.)) * (Rf.y > 0. ? 1. : .4);
         La = La * (1. - Ff * film) + Lf * Ff * film * vis;

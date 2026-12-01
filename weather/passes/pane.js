@@ -307,7 +307,7 @@ vec3 paneView(vec2 uv, float fixLod, out float cover, out float mistF) {
        a second channel beside the bolt (REVIEW-4 g-cg f181); a track shows the glass's own halo, as the dry glass beside it */
     vec3 img = wimg + mix(boltHalo(bw, 0., 0.), boltHalo(uvr, max(lod - 2., 0.), 1.), wb);
     /* Fresnel out of the water (Schlick on the transmitted angle), the rim's total internal reflection */
-    float ct = sqrt(max(1. - st * st, 0.)), Rf = .02 + .98 * pow(1. - ct, 5.);
+    float ct = sqrt(max(1. - st * st, 0.)), Rf = .02 + .98 * pow(max(1. - ct, 0.), 5.);   // [r12] (a sqrt past 1 by rounding: no NaN)
     vec3 dark = textureLod(uDown, uv, uLev * .6).rgb * .22;
     vec3 thru = img * (1. - Rf) + dark * Rf;
     /* the outer ring sees past the screen and, at grazing exit, the room's dark: the outline every real

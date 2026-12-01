@@ -148,7 +148,9 @@ vec3 ocnDamp(float depth) {
   float h = max(depth, 0.);
   /* the long waves: what the depth can hold; the short: tanh(k h). [r2] In the surf the long cascade keeps
      only 0.35 of the depth: the bores (ocnSwell) carry the energy it loses there, as breaking lines */
-  return vec3(min(tanh(uKc.x * h * 4.), .35 * h / max(uSea.z, .1)), tanh(uKc.yz * h));
+  /* [r12] tanh's argument held at 20 (tanh is 1 there in fp32): GLSL ES gives tanh only the precision of its formula,
+     (e^x - e^-x) / (e^x + e^-x), and a backend that evaluates it (D3D) gets inf / inf = NaN for k h in the hundreds */
+  return vec3(min(tanh(min(uKc.x * h * 4., 20.)), .35 * h / max(uSea.z, .1)), tanh(min(uKc.yz * h, vec2(20.))));
 }
 `;
   /* the surface: displacement and slopes of the wind sea (FFT) and the swell at a point, for a
@@ -179,8 +181,8 @@ Swl ocnSwell(vec2 xz, float foot, vec4 sh, float tm, float dmp0) {
     if (all(greaterThan(eu, vec2(0.))) && all(lessThan(eu, vec2(1.)))) ek = textureLod(uEik, eu, 0.);
   }
   float k0 = uKc.w, kh0 = k0 * min(h, 400.);
-  float khl = kh0 / sqrt(tanh(kh0));                                   // Eckart
-  float Ks = 1. / sqrt(tanh(khl) * (1. + 2. * khl / sinh(min(2. * khl, 40.))));
+  float khl = kh0 / sqrt(tanh(min(kh0, 20.)));                         // Eckart ([r12] tanh held at 20, as ocnDamp)
+  float Ks = 1. / sqrt(tanh(min(khl, 20.)) * (1. + 2. * khl / sinh(min(2. * khl, 40.))));
   float Hsw = uSea.w * Ks * sh.z, Had = .85 * uSea.z * sqrt(max(1. - dmp0 * dmp0, 0.)) * mix(.5, 1., sh.z);
   float Ht = sqrt(Hsw * Hsw + Had * Had);
   o.H0 = Ht;
@@ -204,7 +206,8 @@ Swl ocnSwell(vec2 xz, float foot, vec4 sh, float tm, float dmp0) {
   }
   float Z2 = dot(Z, Z) + 1e-8, Al = sqrt(Z2);
   vec2 gth = (Z.x * gY - Z.y * gX) / Z2, gA = (Z.x * gX + Z.y * gY) / Al;
-  float Am = .36 * h, r = Al / Am, tr = tanh(r);                       // [r2] bores up to 0.72 h crest to trough (breakers 0.78 h)
+  float Am = .36 * h, r = Al / Am, tr = tanh(min(r, 20.));             // [r2] bores up to 0.72 h crest to trough (breakers 0.78 h)
+                                                                       // ([r12] tanh held at 20, as ocnDamp: r is ~10^3 in the shallows)
   /* [r8] what the set that just passed left: |Z|^2 through a first-order low-pass of tau = 18 s, exactly (each pair of
      components beats at its own frequency, and the filter only scales and delays each beat), so a set's foam builds as it
      arrives and fades over the lull instead of going with the last big wave. A function of the sea's clock only */
@@ -600,12 +603,12 @@ vec2 ocnGlintPk(vec3 L, vec3 V, vec3 N, vec2 s2) {
   vec2 lv = vec2(dot(V, Tx), dot(V, Ty)), ll = vec2(dot(L, Tx), dot(L, Ty));
   float cv = lv.x * lv.x / max(dot(lv, lv), 1e-8), cl = ll.x * ll.x / max(dot(ll, ll), 1e-8);
   float sv = s2.x * cv + s2.y * (1. - cv), sl = s2.x * cl + s2.y * (1. - cl);
-  float F = .02 + .98 * pow(1. - max(dot(V, H), 0.), 5.);
+  float F = .02 + .98 * pow(max(1. - max(dot(V, H), 0.), 0.), 5.);    // [r12] (a cosine past 1 by rounding: no negative base)
   return vec2(F * p / ((1. + ocnLambda(zL, sl) + ocnLambda(zV, sv)) * zV * zH * zH * zH * zH * 4.), pk);
 }
 float ocnGlint(vec3 L, vec3 V, vec3 N, vec2 s2) { return ocnGlintPk(L, V, N, s2).x; }
 float ocnFresnel(float cv, float sv) {        // the Fresnel factor averaged over the slopes (Bruneton 2010)
-  return .02 + .98 * pow(1. - cv, 5. * exp(-2.69 * sv)) / (1. + 22.7 * pow(sv, 1.5));
+  return .02 + .98 * pow(max(1. - cv, 0.), 5. * exp(-2.69 * sv)) / (1. + 22.7 * pow(sv, 1.5));   // [r12] (cv past 1 by rounding)
 }
 /* [r2] the surf's white water at the bore's phase age (0 at the crest, the front face .5..1) for a breaking
    strength b: the roller reaches down the front as the bore breaks harder (a broken bore is white to its foot),
@@ -1515,7 +1518,7 @@ void main() {
   vec3 Ht = H - n * zH;
   float ex = .5 * dot(Ht, Ht) / (zH * zH * s2);
   if (ex > 30.) discard;
-  float F = .02 + .98 * pow(1. - max(dot(V, H), 0.), 5.), zV = max(dot(V, n), .01), zL = max(dot(L, n), .01);
+  float F = .02 + .98 * pow(max(1. - max(dot(V, H), 0.), 0.), 5.), zV = max(dot(V, n), .01), zL = max(dot(L, n), .01);   // [r12]
   float g = F * exp(-ex) / (2. * PI * s2) / ((1. + bpLambda(zL, s2) + bpLambda(zV, s2)) * 4. * zV * zH * zH * zH * zH);
   /* [r8] the flash softened near the window (REVIEW-7: at night in rain the path flared down to the near water at each
      flash, 1.8x for .25 s every 8 s, the most conspicuous moment of the lighthouse): the beams' part of the lamp's light

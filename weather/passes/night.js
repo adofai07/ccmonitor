@@ -229,7 +229,7 @@ vec3 wxSpace(vec3 d, float pxRad) {
     float lw = mod(l + 180., 360.) - 180.;
     vec3 g = vec3(cos(b * DEG) * cos(l * DEG), cos(b * DEG) * sin(l * DEG), sin(b * DEG));   // seamless at l = 0
     /* the disk: bright toward the centre, with its star clouds (Cygnus, Scutum, Carina, Norma, Centaurus) */
-    float fl = .16 + .84 * pow(.5 + .5 * cos(lw * DEG), 2.2);
+    float fl = .16 + .84 * pow(max(.5 + .5 * cos(lw * DEG), 0.), 2.2);   // [r12] (a cos past -1 by its rounding: no NaN)
     fl += .34 * bump(l, 77., 14.) + .22 * bump(l, 27., 5.) + .30 * bump(l, 287., 9.) + .18 * bump(l, 330., 8.) + .16 * bump(l, 308., 7.) + .10 * bump(l, 130., 12.);
     float hb = mix(3.4, 6.5, smoothstep(0., 170., abs(lw)));
     float bc = -.6 * cos(lw * DEG);                         // the sun sits a little above the plane
@@ -249,12 +249,17 @@ vec3 wxSpace(vec3 d, float pxRad) {
     float fil = ridge(wq * 2.6 + 9., 6), pch = fbm(wq * 1.7 + 41., 5);
     /* the lanes' centre lines wander with the filaments, so their edges are wisps, not lines */
     float wob = (fil - .5) * 1.6 + (pch - .5) * 1.2;
-    float tau = 1.0 * exp(-pow((b - bc - .2 + wob * .8) / 1.0, 2.)) * (.2 + 1.2 * pch) * smoothstep(175., 40., abs(lw));
+    /* [r12] the lanes' squares as products: pow(x, 2.) of a negative x (south of each centre line) is undefined, NaN on ANGLE's
+       Metal, and the band map kept it for the session (a black half sky at night) */
+    float u0 = (b - bc - .2 + wob * .8) / 1.0;
+    float tau = 1.0 * exp(-u0 * u0) * (.2 + 1.2 * pch) * smoothstep(175., 40., abs(lw));
     float rift = smoothstep(-6., 4., l) * smoothstep(92., 64., l) * step(l, 120.);
     float rc = 1. + 1.8 * sin(l * DEG * 2.3) * smoothstep(5., 40., l);
-    tau += 2.3 * rift * exp(-pow((b - rc + wob) / mix(1.3, 2.2, smoothstep(10., 60., l)), 2.)) * (.35 + 1.1 * fil);
+    float u1 = (b - rc + wob) / mix(1.3, 2.2, smoothstep(10., 60., l));
+    tau += 2.3 * rift * exp(-u1 * u1) * (.35 + 1.1 * fil);
     /* dark nebulae: sparse clumps where a slow mask allows (Ophiuchus, Taurus, Aquila, Vela...) */
-    float clump = smoothstep(.52, .78, pch) * smoothstep(.45, .7, fbm(g * 2.6 + 11., 3)) * exp(-pow((b - bc) / 8., 2.));
+    float u2 = (b - bc) / 8.;
+    float clump = smoothstep(.52, .78, pch) * smoothstep(.45, .7, fbm(g * 2.6 + 11., 3)) * exp(-u2 * u2);
     tau += 1.4 * clump * (.5 + fil);
     tau += 1.4 * smoothstep(.5, .8, pch + .25 * fil) * blob(l, b, 357., 12., 10., 8.);
     tau += 1.3 * blob(l, b, 301., -1., 2.4, 2.);
@@ -263,7 +268,8 @@ vec3 wxSpace(vec3 d, float pxRad) {
     /* the diffuse galactic light, and the Magellanic Clouds */
     c += vec3(.92, .95, 1.) * .035 * exp(-abs(b) / 22.);
     c += vec3(.95, .97, 1.) * (.42 * blob(l, b, 280.5, -32.9, 3.6, 2.6) * (.6 + .8 * fine) + .22 * blob(l, b, 302.8, -44.3, 1.8, 1.3));
-    o = vec4(c * 1.55, 1.);                                  // the Sagittarius cloud ~2.5, the band ~1-1.5
+    o = vec4(wxGuard(c * 1.55), 1.);                         // the Sagittarius cloud ~2.5, the band ~1-1.5 ([r12] guarded: a bad
+                                                             // texel here would stay for the session and spread through the mips)
   }`;
   const SPRITE = `
   out vec4 o;

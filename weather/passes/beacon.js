@@ -366,7 +366,7 @@ WX.pass((function () {
       if (gloss > 0.) {
         /* a smooth coat (the glazing, the dome, the wet rock and stone) mirrors the sky above the horizon */
         vec3 R = reflect(rd, n);
-        float F = .04 + .96 * pow(1. - max(dot(n, -rd), 0.), 5.);
+        float F = .04 + .96 * pow(max(1. - max(dot(n, -rd), 0.), 0.), 5.);   // [r12] (a cosine past 1 by rounding: no negative base)
         L += gloss * F * mix(bcP(3).rgb, bcP(2).rgb, clamp(R.y * 2. + .5, 0., 1.)) * PI * .5;
       }
       /* the lit lens shows through the glazing in the lamp's colour (the core itself is the bolt slot's), brighter as a

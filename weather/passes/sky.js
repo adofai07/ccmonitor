@@ -184,7 +184,11 @@ WX.pass((function () {
           float ph = mix(wxHG(c, .65), wxHG(c, -.2), .3);
           /* the halo: plate crystals refract the light 22 degrees; red inside, bluish out */
           float a = acos(clamp(dot(d, uSun.xyz), -1., 1.)) * 57.2958;
-          vec3 ring = vec3(exp(-pow((a - 21.85) / .55, 2.)), exp(-pow((a - 22.1) / .6, 2.)), exp(-pow((a - 22.4) / .7, 2.)));
+          /* [r12] each square a product: pow(x, 2.) of a negative x is undefined in GLSL ES, and a backend that does not fold it
+             into x * x (ANGLE on Metal: exp2(2 log2 x)) gave NaN for every direction inside the ring, which the guard below drew
+             black: the user's black circle of cirrus patches round the sun, 22.4 deg wide */
+          float q0 = (a - 21.85) / .55, q1 = (a - 22.1) / .6, q2 = (a - 22.4) / .7;
+          vec3 ring = vec3(exp(-q0 * q0), exp(-q1 * q1), exp(-q2 * q2));
           ring += vec3(.08) * smoothstep(22.5, 21.5, a) * step(a, 22.);       // the darker sky inside the ring stays
           float halo = smoothstep(.45, .8, cir) * (1. - Tc) * smoothstep(1.6, .3, tau) * .045;
           vec3 amb = texelFetch(sAmbient, ivec2(2, 0), 0).rgb;
