@@ -49,7 +49,7 @@
    scope; every module only ever refers to WX, so nothing else changes.                      */
 var WX = (typeof window !== "undefined" && window.WX) || {};
 if (typeof window !== "undefined") window.WX = WX;
-WX.CONTRACT = "1.4.1";   // [1.4.1] additive (stream L, round 8): the lighthouse at the right head's tip (WX.BEACON az/km/lampM), R.beacon.base, WX.BEACON.dayLum (a photocell on the scene's light), SCENE's alpha < 0 marks the lamp's light (-Y) for post (every other writer keeps 0..1). [1.4] additive (stream L, round 7): the lighthouse: uBeacon, uBeaconC, uBeaconB appended to the UBO, wxBeacon, R.beacon, WX.BEACON (section 10); W.accent and hooks.accent (api.js) hand the page's accent to the passes as F.accent. [1.3] additive: R.coast.lamps holds 4 lights; WX.TAA.hist is LINEAR-filtered; [1.3.1] the sea grid 8 px at T0-T2; [1.3.2] the storm's lightning nearer (CHANGES-3.md); [1.3.3] a day flash twice as bright, 3 a minute from 92.5 %; [1.3.4] T0 draws 1000 rain streaks, a strike after a long wait is seen; [1.3.5] T0-T1 split the world frame over two frames (worldSplit); [1.3.6] the Frame rate and Graphics card settings (hooks.fps, hooks.gpu, W.fps, W.gpu), Quality only sets the detail
+WX.CONTRACT = "1.4.2";   // [1.4.2] (stream L, round 11): the lighthouse's optic has ONE beam (the user: "a ray of light behind the lighthouse's direction"): uBeaconB.x is its bearing, wxBeacon lights by it alone, WX.BEACON.turn 8 s from WX.BEACON.phase (the window's flash at the instants round 10's had: the sea's clock 1.067 mod 8 s); the bolt slot draws the beam's shaft at every bearing and a steady glare round the lantern at twilight (the light between flashes; no layout change). [1.4.1] additive (stream L, round 8): the lighthouse at the right head's tip (WX.BEACON az/km/lampM), R.beacon.base, WX.BEACON.dayLum (a photocell on the scene's light), SCENE's alpha < 0 marks the lamp's light (-Y) for post (every other writer keeps 0..1). [1.4] additive (stream L, round 7): the lighthouse: uBeacon, uBeaconC, uBeaconB appended to the UBO, wxBeacon, R.beacon, WX.BEACON (section 10); W.accent and hooks.accent (api.js) hand the page's accent to the passes as F.accent. [1.3] additive: R.coast.lamps holds 4 lights; WX.TAA.hist is LINEAR-filtered; [1.3.1] the sea grid 8 px at T0-T2; [1.3.2] the storm's lightning nearer (CHANGES-3.md); [1.3.3] a day flash twice as bright, 3 a minute from 92.5 %; [1.3.4] T0 draws 1000 rain streaks, a strike after a long wait is seen; [1.3.5] T0-T1 split the world frame over two frames (worldSplit); [1.3.6] the Frame rate and Graphics card settings (hooks.fps, hooks.gpu, W.fps, W.gpu), Quality only sets the detail
 WX.LAB_MARKERS = { open: "/" + "*@lab*" + "/", close: "/" + "*@end*" + "/" };   // concatenated: a literal here would be stripped
 
 WX.mods = WX.mods || [];          // registered passes, in load order
@@ -261,8 +261,8 @@ WX.UBO = [
   ["uTaa1", "vec4", "x TAA on 0/1 (a pass implements the 'taa' slot), y jitter phase 0..15, z world frames of valid history (0: none; a build, resize, tier change, still or sky jump resets it), w unused"],
   /* [1.4] appended (stream L, round 7: the lighthouse, section 10): every offset above is unchanged */
   ["uBeacon", "vec4", "xyz the lighthouse's lamp, world m (lowered by the sea's curvature, as the cove is), w its steady intensity (the lantern's glow), rel m^2 before the exposure, as R.coast.lamps' w (0: no lighthouse)"],
-  ["uBeaconC", "vec4", "rgb the lamp's colour, linear Rec. 709 at unit luminance: the page's accent (W.accent), eased as the reading eases; w the two beams' peak intensity, rel m^2 before the exposure"],
-  ["uBeaconB", "vec4", "x beam 1's bearing rad, from +z toward +x (beam 2 is opposite; they turn one way, a turn every WX.BEACON.turn s of the sea's clock), y the beams' horizontal sigma rad, z their vertical sigma rad, w the lighthouse's presence 0..1 (0: none)"],
+  ["uBeaconC", "vec4", "rgb the lamp's colour, linear Rec. 709 at unit luminance: the page's accent (W.accent), eased as the reading eases; w the beam's peak intensity, rel m^2 before the exposure"],
+  ["uBeaconB", "vec4", "x the beam's bearing rad, from +z toward +x ([1.4.2] one beam: it turns clockwise from above, a turn every WX.BEACON.turn s of the sea's clock from WX.BEACON.phase), y its horizontal sigma rad, z its vertical sigma rad, w the lighthouse's presence 0..1 (0: none)"],
 ];
 WX.UBO_OFFSET = {};
 WX.UBO_FLOATS = (function () {
@@ -627,7 +627,7 @@ WX.ASSETS = {
                      that passes SCENE to G.uniforms itself uses this, not R.tex.SCENE.
    R.coast.mem, R.coast.shoreStamp, R.coast.lamps: section 8.                                    */
 
-/* ── 10. [1.4] The lighthouse (stream L, rounds 7-8) ──────────────────────────────────────────
+/* ── 10. [1.4] The lighthouse (stream L, rounds 7-8, 11) ──────────────────────────────────────────
    The user's asks (2026-11-26): a lighthouse whose lamp is the accent colour, never overwhelming the scene; [r8] "next
    to the end of the right side rock ... too small to notice": a granite rock lighthouse on a stack just off the right
    head's seaward tip, 1.53 km out, its lamp 70 m over the sea (~53 px over the waterline at 1080p). Its pass
@@ -652,9 +652,15 @@ WX.ASSETS = {
    and at night as a modest point that does not glare over the cove. [r8] The photocell reads the scene's light (post's
    eased mean luminance, R.exposure.lavS, cd/m^2), log-linear from WX.BEACON.dayLum[0] (night) to [1] (day), both
    intensities blended log-linearly; where no meter runs, from the sun's elevation (dayEl). So at dusk the light runs
-   between its settings, and its flash and shafts show as the sky darkens against them. A lantern's steady glow, and two opposed beams
-   turning one way at a turn every WX.BEACON.turn s of the sea's clock (16 divides 1024: 64 turns a loop, no seam at
-   the wrap): any bearing, the window's too, sees a flash every turn / 2 s, as long as a beam takes to pass (~.3 s).
+   between its settings, and its flash and shafts show as the sky darkens against them. A lantern's steady glow, and
+   [1.4.2, r11] ONE beam (round 10's optic had two opposed beams: seen from the side the one turned away drew a ray out of
+   the lamp opposite the other, the user's "ray of light behind the lighthouse's direction"), turning clockwise from above
+   at a turn every WX.BEACON.turn s of the sea's clock from WX.BEACON.phase at its 0 (8 divides 1024: 128 turns a loop, no
+   seam at the wrap): any bearing, the window's too, sees a flash every turn s, as long as the beam takes to pass (~.15 s
+   at half height). Between flashes the light still shows (the user: "even when the lighthouse is not shining towards the
+   screen, there should be some light visible"): against a twilight sky the lantern is a lit point with a soft halo (its
+   steady glare, handed over to the night's glare from nautical dusk), and from dusk into the night the beam's shaft shows
+   from the side as it sweeps (the bolt slot draws it at every bearing; the marine layer's least scattering .3 / km).
    R.beacon = WX.beaconDefaults(), made and filled every frame by the beacon pass's ubo() hook (a reader takes a
    missing R.beacon, or on 0, as no lighthouse):
      on        0..1 the lighthouse's presence (uBeaconB.w)
@@ -669,16 +675,19 @@ WX.ASSETS = {
                the path then keeps its mark over its whole strip (unset, its mark fades out above the lamp's own box's
                foot, the only part graded, so no edge shows). Read by the path on the next frame
      rgb       the lamp's colour, linear Rec. 709 at unit luminance (uBeaconC.rgb); srgb the eased accent, 0..255
-     I, Ib     the lantern's steady intensity and the beams' peak, rel m^2 before the exposure (uBeacon.w, uBeaconC.w)
-     angle     beam 1's bearing rad, from +z toward +x (uBeaconB.x); sigma [h, v] rad (uBeaconB.yz)
-     eye       0..1 the beams' pattern toward the window now (1: a beam points at it, the flash)
+     I, Ib     the lantern's steady intensity and the beam's peak, rel m^2 before the exposure (uBeacon.w, uBeaconC.w)
+     angle     [r11] the beam's bearing rad, from +z toward +x (uBeaconB.x); sigma [h, v] rad (uBeaconB.yz)
+     eye       0..1 the beam's pattern toward the window now (1: it points at it, the flash)
      uv        [u, v] the lamp's place in the view, 0..1 with y up, unjittered; [-1, -1] off the view
    wxBeacon(pM) (the common prelude) gives any receiver the lamp as a light, as wxFlash gives the strikes. */
 WX.BEACON = {
   az: 24.0, km: 1.53,        // [r8] where it stands: deg right of the view's centre, km from the window: a stack just off the right head's seaward tip
   lampM: 70,                 // [r8] the lamp's focal height above the sea, m (a granite tower of 65 m on a stack 14 m high)
-  turn: 16,                  // s a turn of the optic (two opposed beams: a flash every 8 s at any bearing)
-  sigmaDeg: [2.8, 2.0],      // the beams' sigma, deg: in bearing (a ~.3 s flash) and in elevation
+  turn: 8,                   // [r11] s a turn of the optic: ONE beam, a flash every 8 s at any bearing (Fl 8 s; round 10: two
+                             // opposed beams turning in 16 s). 8 divides 1024 (rule 1)
+  phase: 0.4333,             // [r11] the beam's bearing at the sea clock's 0, in turns: the window (bearing -156 deg from the stack)
+                             // sees the flash at the sea clock's 1.067 mod 8 s, round 10's instants (presets r, the clips' specs)
+  sigmaDeg: [2.8, 2.0],      // the beam's sigma, deg: in bearing (at 45 deg/s a .15 s flash at half height) and in elevation
   cd: { lanternDay: 6e5, lanternNight: 6e3, beamDay: 6e6, beamNight: 1e5 },   // luminous intensity, cd (1 rel m^2 = 128 000 cd)
   dayEl: [-4, 1],            // deg of sun elevation over which the photocell goes from night to day (where no meter runs)
   dayLum: [0.01, 300],       // [r8] the scene's mean luminance, cd/m^2, over which the photocell goes from night to day (log): night by
@@ -793,17 +802,17 @@ vec3 wxFlashE(vec3 pM, vec3 n) {
   return e * WX_FLASH_RGB;
 }
 /* [1.4] The lighthouse's lamp as a light (section 10): xyz the unit direction from pM toward the lamp, w the
-   illuminance it gives at pM, pre-exposed (x uExpo.x): the lantern's steady glow and the two turning beams (a Gaussian
-   in bearing to the nearer beam and in elevation), through the air between (Koschmieder on the table's visibility,
+   illuminance it gives at pM, pre-exposed (x uExpo.x): the lantern's steady glow and [1.4.2] the turning beam (a Gaussian
+   in bearing and in elevation; nothing behind it), through the air between (Koschmieder on the table's visibility,
    uWx1.w; the medium in front of the receiver is the receiver's). Colour it with uBeaconC.rgb */
 vec4 wxBeacon(vec3 pM) {
   if (uBeaconB.w <= 0.) return vec4(0., 1., 0., 0.);
   vec3 l = uBeacon.xyz - pM;
   float r2 = max(dot(l, l), 1.), r = sqrt(r2);
   vec3 u = -l / r;                                              // from the lamp out toward pM
-  vec2 b = vec2(sin(uBeaconB.x), cos(uBeaconB.x));              // beam 1 (xz); beam 2 is -b
-  float c = dot(u.xz, b), s = u.x * b.y - u.z * b.x;            // along the beams' axis, and across it
-  float hz = max(length(u.xz), 1e-4), db = atan(abs(s), abs(c)) , de = u.y / hz;
+  vec2 b = vec2(sin(uBeaconB.x), cos(uBeaconB.x));              // [1.4.2] the beam (xz): one, nothing opposite it
+  float c = dot(u.xz, b), s = u.x * b.y - u.z * b.x;            // along the beam's axis, and across it
+  float hz = max(length(u.xz), 1e-4), db = atan(abs(s), c), de = u.y / hz;
   float beam = exp(-.5 * (db * db / (uBeaconB.y * uBeaconB.y) + de * de / (uBeaconB.z * uBeaconB.z)));
   float T = exp(-3.912e-3 * r / max(uWx1.w, .2));
   return vec4(l / r, (uBeacon.w + uBeaconC.w * beam) * T * uExpo.x / r2);

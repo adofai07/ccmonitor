@@ -495,14 +495,15 @@ a glance, smaller than the headland beside it, and clear of the page's words. It
 every hour and shows the colour the ring shows for the reading: teal below the warning floor,
 amber deepening to crimson across the band, the grey-blue with no reading. The glow round it keeps
 that colour at every hour, by day, at dusk and through the night; only the lamp's bright core
-burns toward white, as in a photograph. By day it is a small coloured light. Its two beams turn
-once every 16 seconds: from dusk, as the sky grows dark against them, a flash comes every 8
-seconds as a beam passes the window, and faint shafts show in the air round the tower, stronger as
-night comes and in rain or haze, never sweeping the whole view; after sunset its light lies on the
-water as a broken path in the lamp's colour, all the way to the window. A new colour comes in as
-the weather does, over about a minute, never at once, and the flash is soft and brief, inside the
-same limits as the lightning. Only the lamp and its light wear the colour: the weather itself
-shows the band.
+burns toward white, as in a photograph. By day it is a small coloured light. Its one beam turns
+once every 8 seconds: from dusk, as the sky grows dark against it, a brief flash comes every 8
+seconds as the beam passes the window. Between flashes the lamp keeps showing: at dusk a lit point
+with a soft halo, and from dusk into the night the beam itself, a shaft seen from the side as it
+sweeps round, stronger as night comes and in rain or haze, never sweeping the whole view; after
+sunset its light lies on the water as a broken path in the lamp's colour, all the way to the
+window. A new colour comes in as the weather does, over about a minute, never at once, and the
+flash is soft and brief, inside the same limits as the lightning. Only the lamp and its light wear
+the colour: the weather itself shows the band.
 
 **The weather turns on the served cut points**, so it lands on the marks the ring prints:
 
@@ -529,19 +530,21 @@ a lull follows, where a strong wind still breaks whitecaps on the smaller waves;
 buoy ride them. The sets keep the sea's height on average, so the cap is as rough as before and a
 low reading as calm. The cloud, the rain and the lightning keep the onsets the table gives them.
 
-The hour never changes the weather, only its light. The cumulus are of many sizes, the big ones
-built up in towers from a broader body, their edges broken into lobes and their bases flat. A few
-stand apart in a light sky; as the cloud builds they gather into groups with clear sky between
+The hour never changes the weather, only its light. The cumulus are of many sizes: rounded bodies
+heaped with rounded turrets, frayed and softer low on their sides, which curve in to flat bases. A
+few stand apart in a light sky; as the cloud builds they gather into groups with clear sky between
 them, in which the big neighbours merge into banks of heads rising from one level base, tallest in
 the middle, the smaller clouds round them. They are lit face by face, as real ones are: by day
-their tops and sunward sides stand bright over grey bases; as the sun gets low they turn to dark
-bodies with bright rims, and after sunset they stand dark against the afterglow. Night only darkens
-the weather: the moon and the stars show only through gaps in the cloud, a town's glow out of sight
-lights the undersides of a low deck, and lightning lights the cloud from inside. A reading past the
-cap is the cap. Critical counts only where it stands more than 1.5 points clear of the cap, as the
-ring draws it; on the tiers where it does not, the storm builds from the third quarter point
-straight to the cap. Only the percent sets the weather: over pace the ring shakes as on the glass,
-and the sky says nothing of it, since a fast burn at 9% is the ring's to say and not a storm.
+their sunlit crowns stand white and crisp, brighter than the sky round them, over blue-grey shade;
+as the sun gets low they turn to warm grey-brown bodies with bright rims, and as it sets a little
+of its light comes through their depth; after sunset they stand dark against the afterglow. Night
+only darkens the weather: the moon and the stars show only through gaps in the cloud, a town's glow
+out of sight lights the undersides of a low deck, and lightning lights the cloud from inside. A
+reading past the cap is the cap. Critical counts only where it stands more than 1.5 points clear of
+the cap, as the ring draws it; on the tiers where it does not, the storm builds from the third
+quarter point straight to the cap. Only the percent sets the weather: over pace the ring shakes as
+on the glass, and the sky says nothing of it, since a fast burn at 9% is the ring's to say and not
+a storm.
 
 **No change happens at once.** Nothing in the view follows a reading directly. The scene keeps its
 own reading, which eases after the real one: it gathers way, then settles, half of any step in
@@ -622,10 +625,10 @@ lays them; the sea is never swapped for another.
 - *Moving scene*, shared with Train, off stops the clouds, the sea and the rain where they stand,
   and `prefers-reduced-motion` does the same. A still view cannot ease, so it dissolves into the
   next over 4 s when a reading moves the weather, the lamp's colour or the mist, and, while it
-  follows real time, as the sun moves; a still has no lightning, and the lighthouse's beams stand
-  turned away from the window. A hidden tab stops the view and the ease picks up where it was; a
-  tab coming back after a minute or more dissolves over two seconds to the sky as it now is. A
-  window that is visible but not focused is drawn at half the frame rate.
+  follows real time, as the sun moves; a still has no lightning, and the lighthouse's beam stands
+  turned aside from the window, to the left of the lamp. A hidden tab stops the view and the ease
+  picks up where it was; a tab coming back after a minute or more dissolves over two seconds to the
+  sky as it now is. A window that is visible but not focused is drawn at half the frame rate.
 - *Quality*: Auto, the default, draws the view finer or coarser to keep it smooth; High draws it
   in full whatever it costs; Low draws it coarser. None of them changes what is shown, and a step
   finer or coarser, or a new window size, is drawn in the frame that takes it: the view never shows

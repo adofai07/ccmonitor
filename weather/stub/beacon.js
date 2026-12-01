@@ -1,8 +1,9 @@
 /* STUB beacon (stream L replaces passes/beacon.js; this copy in stub/ stays as small as it can).
    The lighthouse (contract section 10): R.beacon and the uBeacon* fields, so a receiver (the sea's path under the lamp,
    wxBeacon) works with live= subsets. Placeholder: the lamp where WX.BEACON puts it, in the accent the API hands over
-   (F.accent, taken at once; the unknown grey without one), the photocell and the turning beams as the contract has them
-   ([r8] the photocell on the scene's light, as the live pass reads it); nothing is drawn. */
+   (F.accent, taken at once; the unknown grey without one), the photocell and the turning beam as the contract has it
+   ([r8] the photocell on the scene's light, as the live pass reads it; [r11] one beam, from WX.BEACON.phase); nothing is
+   drawn. */
 WX.pass((function () {
   const K = WX.BEACON, D2R = Math.PI / 180, U = WX.util;
   const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
@@ -21,9 +22,9 @@ WX.pass((function () {
       const day = lv > 0 && K.dayLum ? U.smooth(Math.log(K.dayLum[0]), Math.log(K.dayLum[1]), Math.log(lv)) : U.smooth(K.dayEl[0], K.dayEl[1], el);
       B.I = llerp(K.cd.lanternNight, K.cd.lanternDay, day) / 128000;
       B.Ib = llerp(K.cd.beamNight, K.cd.beamDay, day) / 128000;
-      B.angle = 2 * Math.PI * ((F.t.ocean / K.turn) % 1);
+      B.angle = 2 * Math.PI * ((F.t.ocean / K.turn + K.phase) % 1);
       B.sigma[0] = K.sigmaDeg[0] * D2R; B.sigma[1] = K.sigmaDeg[1] * D2R;
-      let db = Math.atan2(-x, -z) - B.angle; db -= Math.PI * Math.round(db / Math.PI);
+      let db = Math.atan2(-x, -z) - B.angle; db -= 2 * Math.PI * Math.round(db / (2 * Math.PI));
       B.eye = Math.exp((-0.5 * db * db) / (B.sigma[0] * B.sigma[0]));
       B.on = 1;
       set("uBeacon", B.pos[0], B.pos[1], B.pos[2], B.I);

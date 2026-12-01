@@ -1,7 +1,9 @@
-/* ═══════════════════════ Weather: the lighthouse (stream L, rounds 7-8) ═══════════════════════
+/* ═══════════════════════ Weather: the lighthouse (stream L, rounds 7-8, 11) ═══════════════════════
    The user's asks (2026-11-26): "a lighthouse ... whose lamp is the accent colour; not overwhelming the whole scene";
-   round 8: "I want the lighthouse next to the end of the right side rock. It's too small to notice." Contract section
-   10 (1.4) has the shared part: WX.BEACON, R.beacon, the uBeacon* fields and wxBeacon.
+   round 8: "I want the lighthouse next to the end of the right side rock. It's too small to notice."; round 11
+   (2026-11-30): "(a) there is a ray of light behind the lighthouse's direction. (b) even when the lighthouse is not
+   shining towards the screen, there should be some light visible." Contract section 10 (1.4.2) has the shared part:
+   WX.BEACON, R.beacon, the uBeacon* fields and wxBeacon.
 
    WHERE (round 8): on a granite stack just off the seaward tip of the right head (the leftmost point of its cliffs seen
    from the window, about 78 % across a 16:9 view), a little left of the cliff's end and beyond it, with a few rocks
@@ -19,22 +21,26 @@
      and the rain in front. And its reflection: on the world frames the cove redraws its mirror (COASTREFL), the stack and
      the tower are drawn into it under the cove (they stand behind every piece of it), and the mips are made again.
    - bolt slot (added to SCENE before the TAA, so it is jittered and resolved with the rest): one scissored draw round
-     the lamp: its core (a sub-pixel point, energy-normalised so the jitter cannot make it crawl) and the aureole damp
-     air scatters it into, both as bright as the lamp is toward the window (the flash when a beam points at it); and the
-     beams' shafts in the air: single scattering of the two beams along each view ray, integrated in the angle the ray
-     subtends at the lamp (equiangular: the 1/r^2 is exact), only over the arc of the ray inside a beam and within its
-     reach of the lamp. Never over the whole view: the shafts fade out within a third of the lamp's distance of it, so
-     they stay within about 15 deg of it ([r9] as a gaussian of that reach, from the lamp out: seen end on, as a beam
+     the lamp: its core (a sub-pixel point, energy-normalised so the jitter cannot make it crawl) and the glow damp
+     air scatters it into, both as bright as the lamp is toward the window (the flash when the beam points at it); the
+     glare round the point ([r11] the lantern's steady light's as well as the flash's, under its own cap: between
+     flashes at dusk the lamp keeps a soft halo; [A r11 fix] and against a twilight sky the flash's glare grows over
+     it); and the beam's shaft in the air: single scattering of the ONE beam (round 10
+     had two opposed beams; the one turned away drew a ray out of the lamp opposite the other) along each view ray,
+     integrated in the angle the ray subtends at the lamp (equiangular: the 1/r^2 is exact), only over the arc of the
+     ray inside the beam and within its reach of the lamp, [r11] at every bearing (seen from the side as it sweeps, by
+     its phase function). Never over the whole view: the shaft fades out within a third of the lamp's distance of it, so
+     it stays within about 15 deg of it ([r9] as a gaussian of that reach, from the lamp out: seen end on, as the beam
      passes the window, round 8's full strength to .45 of it drew a plateau with an edge, an oval disc ~75 px across in
-     the night storm). Their light, the core's and the glow's are marked in SCENE's alpha (-Y, the
+     the night storm). Its light, the core's and the glows' are marked in SCENE's alpha (-Y, the
      lamp light's pre-exposed luminance; everything else writes 0..1), so post grades it as the cones see a lamp, past
      the rods' night shift (round 8: the night grade had turned the dim red glow mauve).
    The sea's path under the lamp is the ocean's (stream W: wxBeacon, R.beacon); the glare of a bright lamp through the
    wet pane is post's and the pane's, as for the cove's lamps (both work on SCENE).
 
-   HOLDS AT ANY READING (rule 1): the beams turn on the sea's clock, a turn every WX.BEACON.turn s (16 divides 1024: no
-   seam at the wrap); the lamp's colour eases to the page's accent and stands on it; the photocell follows the light of
-   the scene. Nothing accumulates. */
+   HOLDS AT ANY READING (rule 1): the beam turns on the sea's clock, a turn every WX.BEACON.turn s from WX.BEACON.phase
+   ([r11] 8 divides 1024: no seam at the wrap); the lamp's colour eases to the page's accent and stands on it; the
+   photocell follows the light of the scene. Nothing accumulates. */
 WX.pass((function () {
   const U = WX.util, D2R = Math.PI / 180, K = WX.BEACON;
   const P = {};
@@ -58,17 +64,22 @@ WX.pass((function () {
   WX.param("beacon.az", K.az, -45, 45, 0.1, "beacon");          // deg right of the view's centre
   WX.param("beacon.km", K.km, 0.8, 12, 0.01, "beacon");         // km from the window
   WX.param("beacon.lamp", 1, 0, 20, 0.05, "beacon");            // the lantern's steady glow x this
-  WX.param("beacon.beam", 1, 0, 20, 0.05, "beacon");            // the beams' intensity x this (the flash and the shafts)
-  WX.param("beacon.shaft", 1, 0, 20, 0.05, "beacon");           // the shafts alone x this
-  WX.param("beacon.air", 0.15, 0, 3, 0.01, "beacon");           // km^-1: the least scattering the beams find in the air near the sea
-  WX.param("beacon.reach", 0.3, 0.05, 1, 0.01, "beacon");       // the shafts fade out by this share of the lamp's distance from it ([r9] a gaussian, e^-3 there)
+  WX.param("beacon.beam", 1, 0, 20, 0.05, "beacon");            // the beam's intensity x this (the flash and the shaft)
+  WX.param("beacon.shaft", 1, 0, 20, 0.05, "beacon");           // the shaft alone x this
+  WX.param("beacon.air", 0.3, 0, 3, 0.01, "beacon");            // km^-1: the least scattering the beam finds in the air near the sea ([r11] .15 -> .3)
+  WX.param("beacon.reach", 0.3, 0.05, 1, 0.01, "beacon");       // the shaft fades out by this share of the lamp's distance from it ([r9] a gaussian, e^-3 there)
   WX.param("beacon.rgb", -1, -1, 16777215, 1, "beacon");        // a forced accent 0xRRGGBB (-1: the page's, or the reading's)
-  WX.param("beacon.hold", 0, 0, 1, 1, "beacon");                // 1: the beams hold, pointing 90 deg off the window (a still's pose)
-  WX.param("beacon.face", -1, -1, 360, 1, "beacon");            // >= 0: beam 1 holds at this many deg past the window's bearing (0: the flash)
+  WX.param("beacon.hold", 0, 0, 1, 1, "beacon");                // 1: the beam holds 90 deg past the window (a still's pose)
+  WX.param("beacon.face", -1, -1, 360, 1, "beacon");            // >= 0: the beam holds at this many deg past the window's bearing (0: the flash)
   WX.param("beacon.on", 1, 0, 1, 1, "beacon");                  // 0: no lighthouse (for a paired A/B of its cost)
   WX.param("beacon.mirror", 1, 0, 1, 1, "beacon");              // 0: not drawn into the cove's mirror
   WX.param("beacon.mark", 1, 0, 1, 1, "beacon");                // 0: the lamp's light is not marked for post (the round-7 grade)
   WX.param("beacon.flash", 0.06, 0, 0.5, 0.005, "beacon");       // the share of the flash's light in its glare round the lamp
+  WX.param("beacon.lglare", 3, 0, 5, 0.05, "beacon");           // [r11] the lantern's steady glare: its share x the flash's 6 % (0: none, round 10c; [A r11 fix] 3, was 2.5)
+  WX.param("beacon.lgw", 2, 0.5, 6, 0.05, "beacon");            // [r11] the steady glare's core x the flash's (1.5 px at 1080p)
+  WX.param("beacon.lcap", 160, 0, 1000, 1, "beacon");           // [r11] the steady glare's most energy, pre-exposed px^2 at 1080p (the flash's 600; [A r11 fix] 160, was 100)
+  WX.param("beacon.ftw", 1.8, 1, 8, 0.05, "beacon");            // [A r11 fix] the flash's glare against a twilight sky: its share and cap x (1: L's)
+  WX.param("beacon.fgw", 1.5, 1, 6, 0.05, "beacon");            // [A r11 fix] the flash's glare core against a twilight sky x (1: L's)
   /*@end*/
 
   /* ── the model ── */
@@ -214,7 +225,7 @@ WX.pass((function () {
   const TOWERFS = `
     uniform sampler2D uProbe;
     uniform vec4 uBase;
-    uniform vec4 uTw;       // x the bearing (atan(z, x), model frame) from the tower toward the window, y 0, z the beams' light
+    uniform vec4 uTw;       // x the bearing (atan(z, x), model frame) from the tower toward the window, y 0, z the beam's light
                             // toward the window over the lantern's (the lit lens blazes with the flash), w 0
     uniform float uMirror;
     in vec3 vP; in vec3 vN; in vec3 vL; flat in float vM;
@@ -374,15 +385,15 @@ WX.pass((function () {
     }`
     .replace(/CROWN_Y/g, CROWN.toFixed(2)).replace(/FOOT_Y/g, FOOT.toFixed(2)).replace(/GAL_Y/g, GAL.toFixed(2))
     .replace(/RC_R/g, RC.toFixed(2)).replace(/LAMP_Y/g, K.lampM.toFixed(2));
-  /* the lamp and the beams' shafts, one scissored draw round the lamp, added to SCENE; alpha marks the lamp's light */
+  /* the lamp and the beam's shaft, one scissored draw round the lamp, added to SCENE; alpha marks the lamp's light */
   const LAMPFS = `
     uniform sampler2D uProbe;
     uniform vec4 uL;        // x the lantern's flux on the image toward the window (pre-exposed radiance x px^2, before the air), y the core's sigma px, z px per degree, w the glow's share in clear air
     uniform vec4 uL2;       // x the glow's soft ceiling (pre-exposed), y the sprite's radius px, z the distance m nearer than which the cove hides the lamp, w 1: mark the lamp's light in alpha
-    uniform vec4 uS;        // x the least scattering the beams find near the sea 1/m (the marine layer), y 0, z HG g, w the shafts' gain (0: none)
+    uniform vec4 uS;        // x the least scattering the beam finds near the sea 1/m (the marine layer), y [r11] the steady glare's most energy (pre-exposed x px^2), z HG g, w the shaft's gain (0: none)
     uniform vec4 uS2;       // x the shafts' reach m, y the regularising radius m round the lamp, z samples per beam, w their soft ceiling (pre-exposed)
-    uniform vec4 uF;        // the flash: x the beams' flux toward the window (as uL.x), y the glare's share, z its core px, w its soft ceiling (pre-exposed)
-    uniform vec4 uF2;       // x the glare's most energy (pre-exposed x px^2), y the most of the beams' flux the glow takes, zw 0
+    uniform vec4 uF;        // the flash: x the beam's flux toward the window (as uL.x), y the glare's share, z its core px, w its soft ceiling (pre-exposed)
+    uniform vec4 uF2;       // x the glare's most energy (pre-exposed x px^2), y the most of the beam's flux the glow takes, z [r11] the lantern's share in it (1), w [r11] the steady part's core px
     out vec4 o;
     float lmpHG(float c, float g) { float g2 = g * g; return (1. - g2) / (4. * PI * pow(max(1. + g2 - 2. * g * c, 1e-4), 1.5)); }
     void main() {
@@ -408,24 +419,32 @@ WX.pass((function () {
         float core = exp(-.5 * r2 / (s * s)) / (6.2832 * s * s);
         float share = uL.w * T + .25 * tau * exp(-.7 * tau);
         float mc = max(uBeaconC.r, max(uBeaconC.g, uBeaconC.b));       // the ceiling holds the brightest channel: a red glow stays red
-        /* the glow takes the lantern's light and the beams' toward the window, the beams' part soft-capped (uF2.y): in
+        /* the glow takes the lantern's light and the beam's toward the window, the beam's part soft-capped (uF2.y): in
            thick rain the flash would otherwise draw the aureole out ~80 px every 8 s */
         float fa = uL.x + uF2.y * (1. - exp(-uF.x / max(uF2.y, 1e-6)));
         float h = fa * share * mc / (6.2832 * l * l), G = uL2.x;
         h = G * (1. - exp(-h / G)) / mc;
-        /* the flash's glare: as a beam passes the window its light, 17 x the lantern's at night, is scattered in the eye
+        /* the flash's glare: as the beam passes the window its light, 17 x the lantern's at night, is scattered in the eye
            and the lens round the point (a Moffat profile, beta 2: a point's glare tail), at once and gone with the beam
-           (post's glare of the steady lamps eases over .6 s and cannot follow a .3 s flash). Its energy is the beams'
+           (post's glare of the steady lamps eases over .6 s and cannot follow a .15 s flash). Its energy is the beam's
            light through the air times the share, soft-capped (uF2.x); its visible reach grows as the fourth root of the
            flash against the scene's exposure, so it shows from civil dusk and blooms at night within ~12 px (1080p);
            under a soft ceiling on the brightest channel (its middle burns toward white through the grade, the rest keeps
            the lamp's colour) */
         float a2 = uF.z * uF.z, Eg = uF2.x * (1. - exp(-uF.x * T * uF.y / max(uF2.x, 1e-6)));
-        float gf = Eg / (PI * a2) / ((1. + r2 / a2) * (1. + r2 / a2)) * mc;
+        /* [r11] and the lantern's steady glare (round 10 gave the glare the flash's light alone: between flashes against a
+           twilight sky the lamp was a bare point of ~4 px with no halo, at civil dusk barely a third over the sky): uF2.z
+           of the flash's share of the lantern's light (3 x 6 %: the halo a light far brighter than the sky keeps in the
+           eye and a camera), on a core twice the flash's (uF2.w px), under its own soft cap (uS.y, 160 pre-exposed px^2 at
+           1080p); it hands over to the night (uF2.z falls to 0 from sun -8 to -12 deg). [A r11 fix] Against a twilight sky the
+           flash's glare grows over it (uF.y, uF.z and uF2.x carry ftw x its share and cap, on a core fgw x as wide): the flash
+           stands over the lit lamp as round 10c's did over a bare point */
+        float as2 = uF2.w * uF2.w, Es = uS.y * (1. - exp(-uF2.z * uL.x * T * uF.y / max(uS.y, 1e-6)));
+        float gf = (Eg / (PI * a2) / ((1. + r2 / a2) * (1. + r2 / a2)) + Es / (PI * as2) / ((1. + r2 / as2) * (1. + r2 / as2))) * mc;
         gf = uF.w * (1. - exp(-gf / uF.w)) / mc;
         L += ((uL.x + uF.x) * T * core + h * exp(-r / l) * (1. - smoothstep(.7 * uL2.y, uL2.y, r)) + gf * (1. - smoothstep(.75 * uL2.y, uL2.y, r))) * seen;
       }
-      /* the shafts: the two beams scattered toward the window along this pixel's ray (single scattering), integrated in
+      /* the shaft: [r11] the beam scattered toward the window along this pixel's ray (single scattering), integrated in
          the angle b the ray subtends at the lamp: x(b) = the ray's closest point + h tan b along it, dt / r^2 = db / h */
       if (uS.w > 0.) {
         /* the air's extinction is the scene's own (the probe's tau over the lamp's distance: the AP and the rain's medium,
@@ -444,15 +463,13 @@ WX.pass((function () {
           float lo0 = max(atan(-t0 / he), -bm), hi0 = min(atan((tEnd - t0) / he), bm);
           float sh = uBeaconB.y, sv = uBeaconB.z, cc = cos(3.5 * sh), N = uS2.z;
           float jit = fract(wxIGN(gl_FragCoord.xy) + uJitter.z);
-          float acc = 0.;
-          for (int k = 0; k < 2; k++) {
-            vec2 b2 = vec2(sin(uBeaconB.x), cos(uBeaconB.x)) * (k == 0 ? 1. : -1.);
-            vec3 b = vec3(b2.x, 0., b2.y);
-            float A1 = dot(mh, b), A2 = dot(rd, b), A = sqrt(A1 * A1 + A2 * A2);
-            if (A < cc) continue;
-            float bs = atan(A2, A1), dlt = acos(min(cc / A, 1.));
-            float lo = max(lo0, bs - dlt), hi = min(hi0, bs + dlt);
-            if (hi <= lo) continue;
+          /* [r11] the beam (one): the arc of the ray inside its cone (3.5 sigma) */
+          vec2 b2 = vec2(sin(uBeaconB.x), cos(uBeaconB.x));
+          vec3 b = vec3(b2.x, 0., b2.y);
+          float A1 = dot(mh, b), A2 = dot(rd, b), A = sqrt(A1 * A1 + A2 * A2), acc = 0.;
+          float bs = atan(A2, A1), dlt = acos(min(cc / max(A, 1e-6), 1.));
+          float lo = max(lo0, bs - dlt), hi = min(hi0, bs + dlt);
+          if (A > cc && hi > lo) {
             float st = (hi - lo) / N, sum = 0.;
             for (int i = 0; i < 16; i++) {
               if (float(i) >= N) break;
@@ -467,7 +484,7 @@ WX.pass((function () {
               /* [r9] a gaussian of the reach (no plateau, no edge: e^-3 at the reach), one exp with the air's */
               sum += prof * ph * exp(-sigE * (max(t, 0.) + rr) - 3. * rr * rr / (reach * reach));
             }
-            acc += sum * st;
+            acc = sum * st;
           }
           /* under a soft ceiling on the brightest channel (uS2.w, pre-exposed): faint shafts that keep the lamp's colour,
              where a dark storm's exposure would draw the rain's forward-scattered beam near white */
@@ -583,13 +600,14 @@ WX.pass((function () {
       B.day = day;
       B.I = (llerp(K.cd.lanternNight, K.cd.lanternDay, day) / 128000) * lampK;
       B.Ib = (llerp(K.cd.beamNight, K.cd.beamDay, day) / 128000) * beamK;
-      /* the beams: a turn every K.turn s of the sea's clock (it wraps at 1024 s, 64 turns: no seam), clockwise from
-         above; a still, and the lab's hold, show them 90 deg off the window (two shafts, not a frozen flash) */
+      /* [r11] the beam (one): a turn every K.turn s of the sea's clock from K.phase (it wraps at 1024 s, 128 turns: no
+         seam), clockwise from above; a still, and the lab's hold, show it 90 deg past the window (a ray to the left of the
+         lamp, not a frozen flash) */
       const toEye = Math.atan2(-x, -z);
-      B.angle = F.still || hold ? toEye + Math.PI / 2 : 2 * Math.PI * ((F.t.ocean / K.turn) % 1);
+      B.angle = F.still || hold ? toEye + Math.PI / 2 : 2 * Math.PI * ((F.t.ocean / K.turn + K.phase) % 1);
       /*@lab*/ if (face >= 0) B.angle = toEye + face * D2R; /*@end*/
       B.sigma[0] = K.sigmaDeg[0] * D2R; B.sigma[1] = K.sigmaDeg[1] * D2R;
-      let db = toEye - B.angle; db -= Math.PI * Math.round(db / Math.PI);
+      let db = toEye - B.angle; db -= 2 * Math.PI * Math.round(db / (2 * Math.PI));
       const de = (WX.EYE_M - B.pos[1]) / Math.hypot(x, z);
       B.eye = Math.exp(-0.5 * ((db * db) / (B.sigma[0] * B.sigma[0]) + (de * de) / (B.sigma[1] * B.sigma[1])));
       B.on = 1;
@@ -668,7 +686,7 @@ WX.pass((function () {
         const ppr = S[1] / (2 * cam.tanY);
         const dx = B.pos[0], dy = B.pos[1] - WX.EYE_M, dz = B.pos[2], D = Math.hypot(dx, dy, dz);
         const vis = Math.max(F.W.vis || 30, 0.2), Te = Math.exp((-3.912 * D) / (1000 * vis));
-        /* the lamp toward the window: the lantern (uL.x), and the beams' pattern there, the flash (uF.x) */
+        /* the lamp toward the window: the lantern (uL.x), and the beam's pattern there, the flash (uF.x) */
         const k2 = (E * ppr * ppr) / (D * D), sc = S[1] / 1080;
         uL[0] = B.I * k2;
         uL[1] = 0.6;                                      // a point under a pixel: the image's own blur
@@ -676,39 +694,58 @@ WX.pass((function () {
         uL[3] = 0.03;
         uL2[0] = 0.3;
         const lam = uL[2] * (0.06 + 0.35 * (1 - Math.exp(-0.5 * (3.912 * D) / (1000 * vis))));
-        /* the flash: the beams' flux toward the window; 6 % of it in the glare (its core 1.5 px at 1080p, its energy at most
+        /* the flash: the beam's flux toward the window; 6 % of it in the glare (its core 1.5 px at 1080p, its energy at most
            600 pre-exposed px^2 at 1080p, its brightest channel under 2), the glow taking at most twice the lantern's from
            it; the sprite reaches where the glare falls under 1e-3 (pre-exposed), at most 96 px */
         let flashK = 0.06;
         /*@lab*/ flashK = R.p("beacon.flash"); /*@end*/
-        uF[0] = B.Ib * B.eye * k2; uF[1] = flashK; uF[2] = Math.max(1, 1.5 * sc); uF[3] = 2;
-        uF2[0] = 600 * sc * sc; uF2[1] = 2 * uL[0];
-        const Eg = uF2[0] * (1 - Math.exp(-(uF[0] * flashK * Te) / uF2[0]));
-        const rf = Eg > 1e-3 ? Math.sqrt(Math.sqrt((Eg * uF[2] * uF[2]) / (Math.PI * 1e-3))) : 0;
+        /* [A r11 fix] (3 and 160, were 2.5 and 100: with the flash's own glare over it at twilight the steady lamp can hold a little more: at
+           civil dusk c6 .77 -> .85, its glow ring +11 -> +14 %, at sun -7 c6 2.7 -> 2.9, the ring +29 -> +39 %, REVIEW-11 other 2) */
+        let lglare = 3, lgw = 2, lcap = 160;          // [r11] the steady glare: share x the flash's, core x the flash's, cap px^2 at 1080p
+        /*@lab*/ lglare = R.p("beacon.lglare"); lgw = R.p("beacon.lgw"); lcap = R.p("beacon.lcap"); /*@end*/
+        /* [r11] the steady glare hands over to the night: from nautical dusk (sun -8 to -12 deg) the lamp is a saturated
+           point with its glow against a dark sky and post's glare of the night's lamps takes it (from -4 to -8); before
+           that, against a bright twilight, this halo is what makes the point read as a light */
+        const sunEl = Math.asin(U.clamp(F.sun.dir[1], -1, 1)) / D2R, hand = 1 - U.smooth(-8, -12, sunEl);
+        /* [A r11 fix] AND THE FLASH STANDS OVER IT (REVIEW-11 other 1: under the steady glare the dusk flash lifted the lamp's box 2.7-8 levels
+           where round 10c's did 9-22: a faint swell of a light already lit). Against a twilight sky the flash's glare takes ftw x its share
+           and its cap, on a core fgw x as wide (the bloom a flash leaves in the eye and the lens grows with it against a bright sky), handed
+           to the night as the steady glare is (hand): at night the flash is L's. The steady glare keeps its own share, core and cap */
+        let ftw = 1.8, fgw = 1.5;
+        /*@lab*/ ftw = R.p("beacon.ftw"); fgw = R.p("beacon.fgw"); /*@end*/
+        const fT = 1 + (ftw - 1) * hand, c0 = Math.max(1, 1.5 * sc);
+        uF[0] = B.Ib * B.eye * k2; uF[1] = flashK * fT; uF[2] = c0 * (1 + (fgw - 1) * hand); uF[3] = 2;
+        uF2[0] = 600 * sc * sc * fT; uF2[1] = 2 * uL[0]; uF2[2] = lglare * hand / fT; uF2[3] = c0 * lgw;
+        const Eg = uF2[0] * (1 - Math.exp(-(uF[0] * uF[1] * Te) / uF2[0]));
+        const capS = lcap * sc * sc, Es = capS * (1 - Math.exp(-(uF2[2] * uL[0] * uF[1] * Te) / capS));
+        const rf = Math.max(Eg > 1e-3 ? Math.sqrt(Math.sqrt((Eg * uF[2] * uF[2]) / (Math.PI * 1e-3))) : 0, Es > 1e-3 ? Math.sqrt(Math.sqrt((Es * uF2[3] * uF2[3]) / (Math.PI * 1e-3))) : 0);
         const rs = Math.min(Math.max(Math.ceil(6 * lam + 3), Math.ceil(rf), 6), 96);
         let mark = 1;
         /*@lab*/ mark = R.p("beacon.mark"); /*@end*/
         uL2[1] = rs; uL2[2] = D - 40; uL2[3] = mark;
         /* the shafts: the air's scattering from the visibility (Koschmieder), at least the marine layer's near the sea;
-           drawn where they can show against the sky (the beams' own light against the exposure), never by day */
-        let air = 0.15, shaftK = 1, reachK = 0.3;
+           drawn where it can show against the sky (the beam's own light against the exposure), never by day */
+        let air = 0.3, shaftK = 1, reachK = 0.3;
         /*@lab*/ air = R.p("beacon.air"); shaftK = R.p("beacon.shaft"); reachK = R.p("beacon.reach"); /*@end*/
         const reach = reachK * D;
-        /* a shaft's brightest radiance, pre-exposed (the beam 100 m out seen ~25 deg off its axis, the scattering at
-           least the marine layer's): under 1e-3 it cannot show (an 8-bit step of the night's darkest grey) */
-        const sigS = Math.max(air * 1e-3, 3.912 / (1000 * vis)), est = (B.Ib * E * sigS * 0.5 * 18) / (100 * 100);
-        uS[0] = air * 1e-3; uS[1] = 0; uS[2] = U.lerp(0.7, 0.82, U.smooth(0.1, 0.8, F.W.precip || 0)); uS[3] = est > 1e-3 ? shaftK : 0;
+        /* [r11] the shaft's brightest radiance, pre-exposed: the beam 50 m out seen across it (sigma sqrt(2 pi) of its
+           width), its light scattered toward the window at the beam's bearing off the window's (the shader's phase
+           function: HG g .70-.82 and a fifth isotropic; seen from the side ~1/30 of seen end on), the scattering at least
+           the marine layer's. Faded in from 3e-4 to 1e-3 (an 8-bit step of the night's darkest grey), so it never pops as
+           the beam turns or the light changes */
+        const sigS = Math.max(air * 1e-3, 3.912 / (1000 * vis)), g = U.lerp(0.7, 0.82, U.smooth(0.1, 0.8, F.W.precip || 0));
+        const cth = Math.cos(B.angle - Math.atan2(-B.pos[0], -B.pos[2])), g2 = g * g;
+        const ph = (0.8 * (1 - g2)) / (4 * Math.PI * Math.pow(Math.max(1 + g2 - 2 * g * cth, 1e-4), 1.5)) + 0.2 / (4 * Math.PI);
+        const est = (B.Ib * E * sigS * ph * B.sigma[0] * 2.5066) / 50;
+        uS[0] = air * 1e-3; uS[1] = capS; uS[2] = g; uS[3] = shaftK * U.smooth(3e-4, 1e-3, est);
         uS2[0] = reach; uS2[1] = Math.max(2, (2 * D) / ppr); uS2[2] = R.tier >= 2 ? 10 : 6; uS2[3] = 0.35;
-        /* the scissor: the sprite, and the shafts' sector: only the beam that turns toward the window shows (its light
-           scattered forward); the one turned away, or both broadside (over 70 deg off the window), throw too little at
-           it to see, so the shafts are drawn only while one is within 70 deg, over its own sector out to the reach */
+        /* the scissor: the sprite, and [r11] the beam's sector out to the reach at every bearing while its shaft can show
+           (round 10 drew the shafts only while a beam was within 70 deg of the window; with one beam its shaft seen from
+           the side is the light between flashes) */
         const lx = B.uv[0] * S[0], ly = B.uv[1] * S[1];
         box[0] = lx - rs - 2; box[1] = ly - rs - 2; box[2] = lx + rs + 2; box[3] = ly + rs + 2;
-        const toEye = Math.atan2(-B.pos[0], -B.pos[2]);
-        let dEye = toEye - B.angle; dEye -= Math.PI * Math.round(dEye / Math.PI);       // the nearer beam's bearing off the window
-        if (Math.abs(dEye) > 70 * D2R) uS[3] = 0;
         if (uS[3] > 0) {
-          const bk = toEye - dEye, dzv = Math.tan(3 * B.sigma[1]), wb = 3.5 * B.sigma[0];
+          const bk = B.angle, dzv = Math.tan(3 * B.sigma[1]), wb = 3.5 * B.sigma[0];
           for (let ia = 0; ia < 3; ia++) for (let ir = 0; ir < 3; ir++) for (let ih = 0; ih < 2; ih++) {
             const a = bk + SECT_A[ia] * wb, rr = reach * SECT_R[ir], hy = SECT_H[ih];
             if (!project(R, B.pos[0] + rr * Math.sin(a), B.pos[1] + hy * rr * dzv, B.pos[2] + rr * Math.cos(a), pj)) continue;
