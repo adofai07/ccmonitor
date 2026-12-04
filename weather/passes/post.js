@@ -178,6 +178,9 @@ WX.pass((function () {
   WX.param("post.clarity", 0.3, 0, 1, 0.01, "post");            // [r3] the view's local contrast in heavy rain
   WX.param("post.rainSat", 0.2, 0, 1, 0.01, "post");            // [r3] saturation given back in heavy rain
   WX.param("post.overWB", 0.6, 0, 1, 0.05, "post");             // [r4] the white balance under a deck lit by a low sun (sunset, blue hour)
+  WX.param("post.goldWB", 0.6, 0, 1, 0.05, "post");              // [H r14] the white balance in fair weather at golden hour
+  WX.param("post.goldHi", 0.1, 0, 1, 0.05, "post");              // [H r14] ... the share of it the sunlit faces take
+  WX.param("post.goldPivot", 0.4, 0.1, 1, 0.05, "post");         // [H r14] ... the frame's mean scaled for it: more of the sunlit faces count as highlights
   WX.param("post.split", 0.8, 0, 1, 0.05, "post");              // [r4] ... its sky/ground split (the sea and the land balanced, the sky kept)
   WX.param("post.groundCool", 0.4, 0, 1, 0.05, "post");         // [r4] ... the ground's cool lean
   WX.param("post.stormCool", 1, 0, 2, 0.05, "post");            // [r4] a storm's cool slate lean
@@ -340,7 +343,13 @@ WX.pass((function () {
     /* under a storm's deck the twilight arch is hidden: its colour (A's purple murk at blue hour) is balanced out too */
     /* [r4] and under a deck lit by a low sun, rain or not (d at 70 %: one pink-mauve from the sky to the sea) */
     const over = sm(0.45, 0.7, W.cov || 0) * sm(6, 1.5, sunEl) * sm(-10, -3, sunEl);
-    const sWB = Math.max(R.p("post.wb") * sm(0.2, 0.75, precip) * (0.35 + 0.65 * Math.max(day, 0.85 * st)), R.p("post.overWB") * over);
+    /* [H r14] AND IN FAIR WEATHER AT GOLDEN HOUR (the user's tan 16:30, 2026-12-04): goldWB of the balance by a sun 4-10 deg up (out by
+       1.5 and by 20 deg; no deck), as a camera's auto white balance or the eye's adaptation takes most of a low sun's warm cast out of
+       what it sees: the shade, lit by the sky and veiled by the sunlit haze, reads neutral to blue-grey (ref/sky cu-toward-caribbean's
+       darkest quarter sat .03-.14, cu-golden-franklin's, cu-sunset-greyblue's) while the sunlit faces keep most of their warmth (they
+       take goldHi of it). Not at sunset or after: the sunset's colours and the blue twilight as they were */
+    const gold = R.p("post.goldWB") * sm(1.5, 4, sunEl) * sm(20, 10, sunEl) * (1 - sm(0.6, 0.75, W.cov || 0));
+    const sWB = Math.max(R.p("post.wb") * sm(0.2, 0.75, precip) * (0.35 + 0.65 * Math.max(day, 0.85 * st)), R.p("post.overWB") * over, gold);
     /* the sky's share of the balance under that deck: at sunset it keeps its warmth (half the highlights' share); at blue
        hour the twilight's purple under the deck goes to the hour's blue (the full balance and a blue lean: x16) while the
        ground goes to slate (no cool lean, half its saturation; the rods add their own blue to its darks) */
@@ -367,7 +376,8 @@ WX.pass((function () {
     toneV[3] = R.p("post.clarity") * sm(0.3, 0.9, precip);
     /* the shadows take the balance x 1.25, the highlights x .35 (relative to the eased gains, in log); the rain's
        grey takes back a little saturation */
-    const hiK = (0.35 + 0.45 * st) * (1 - 0.5 * wbU3[0] * (1 - blueK)) * (1 - blueK) + blueK;   // a storm's deck leaves no warm light to keep
+    let hiK = (0.35 + 0.45 * st) * (1 - 0.5 * wbU3[0] * (1 - blueK)) * (1 - blueK) + blueK;   // a storm's deck leaves no warm light to keep
+    if (gold > 0 && gold >= sWB - 1e-6) hiK = R.p("post.goldHi");                                    // [H r14] the golden hour's sunlit faces
     /* [r4] a storm's light is a cool slate (sc-milton, Bornholm), not a neutral grey: a lean on top of the balance */
     const cool = R.p("post.stormCool") * st;
     for (let k = 0; k < 3; k++) {
@@ -375,7 +385,7 @@ WX.pass((function () {
       wbU[k] = Math.exp(lg * 1.25); wbU2[k] = Math.exp(lg * hiK + LEAN[k] * 1.2 * blueK);
     }
     wbU[3] = 1 + R.p("post.rainSat") * sm(0.3, 0.9, precip);
-    if (!lock) wbU2[3] = Lavg > 0 && E > 0 ? Lavg / 128000 * E : 1;
+    if (!lock) wbU2[3] = (Lavg > 0 && E > 0 ? Lavg / 128000 * E : 1) * (gold > 0 && gold >= sWB - 1e-6 ? R.p("post.goldPivot") : 1);   // [H r14] the sunlit faces
   }
   /* [r6] the rods' weight from the eased Lavg, over 300-500 cd/m2 (a switch at 400 stepped the darkest pixels when a reading
      crossed it) */

@@ -539,19 +539,21 @@ their sunlit crowns stand white and crisp, brighter than the sky round them, and
 the next, so the sides turned from the sun and the bases are a blue-grey several times darker than
 the lit faces, and a cloud overhead shows a base darker than the sky inside a lighter rim. Further
 out they grow paler, bluer and softer in the haze, their light and shade closer together toward the
-horizon. As the sun gets low they turn to warm grey-brown bodies with bright rims, darker where the
-sun stands behind them, and as it sets a little of its light comes through their depth; after
-sunset they stand dark against the afterglow. Once the cloud closes, its low grey deck is not flat:
-it is darker where it is thick and the rain heaviest and lighter where it thins, in patches
-overhead that draw out into long bands toward a lighter horizon; toward a low sun it lightens in a
-broad, warm glow; and in heavier rain ragged shreds of dark cloud drive under its base, faster than
-the deck. Night only darkens the weather: the moon and the stars show only through gaps in the
-cloud, a town's glow out of sight lights the undersides of a low deck, and lightning lights the
-cloud from inside. A reading past the cap is the cap. Critical counts only where it stands more
-than 1.5 points clear of the cap, as the ring draws it; on the tiers where it does not, the storm
-builds from the third quarter point straight to the cap. Only the percent sets the weather: over
-pace the ring shakes as on the glass, and the sky says nothing of it, since a fast burn at 9% is
-the ring's to say and not a storm.
+horizon. As the sun gets low their shade turns grey to blue-grey, darker where the sun stands
+behind them, while their rims and sunlit faces keep its gold, as the eye sees a golden hour, and
+the glow round the sun draws in tight and bright. As it sets they turn to warm grey-brown bodies
+with bright rims and a little of its light comes through their depth; after sunset they stand dark
+against the afterglow. Once the cloud closes, its low grey deck is not flat: it is darker where it
+is thick and the rain heaviest and lighter where it thins, in patches overhead that draw out into
+long bands toward a lighter horizon; toward a low sun it lightens in a broad, warm glow; and in
+heavier rain ragged shreds of dark cloud drive under its base, faster than the deck. Night only
+darkens the weather: the moon and the stars show only through gaps in the cloud, a town's glow out
+of sight lights the undersides of a low deck, and lightning lights the cloud from inside. A reading
+past the cap is the cap. Critical counts only where it stands more than 1.5 points clear of the
+cap, as the ring draws it; on the tiers where it does not, the storm builds from the third quarter
+point straight to the cap. Only the percent sets the weather: over pace the ring shakes as on the
+glass, and the sky says nothing of it, since a fast burn at 9% is the ring's to say and not a
+storm.
 
 **No change happens at once.** Nothing in the view follows a reading directly. The scene keeps its
 own reading, which eases after the real one: it gathers way, then settles, half of any step in

@@ -5,7 +5,8 @@
    The medium: Rayleigh (H 8 km), background Mie (H 1.2 km), ozone (a tent at 25 km), a marine haze
    (H 0.6 km, albedo 0.9) and the weather's fog layer (H = W.fogH, albedo 0.99). Visibility V sets
    haze + fog by Koschmieder: sigma = 3.912 / V - 0.016 km^-1 (Rayleigh and background Mie at 550 nm
-   are the 0.016). One phase for every particle (Cornette-Shanks, g 0.8).
+   are the 0.016). One phase for every particle (Cornette-Shanks, g 0.8; [H r14] at golden hour a maritime Mie
+   fit, and the haze's column spread over twice its depth: atmPhaseM, medium()).
 
    LUTs (private formats, contract units 0-5):
      TRANS    256 x 64 RGBA16F  transmittance to the top of the atmosphere (Bruneton's r, mu)
@@ -47,10 +48,19 @@ const float ATM_MIE_S = 3.996e-3, ATM_MIE_A = .444e-3;
    wavelength sky (its Rayleigh is 680 nm's, under the band average in red), this one keeps it neutral */
 const vec3 ATM_OZONE = vec3(${(function () { let v = "2.2, 1.9, .1"; /*@lab*/ const q = new URLSearchParams(location.search).get("p.sky.oz"); if (q) v = q; /*@end*/ return v; })()}) * 1e-3;
 const float ATM_G = .8;
+/* [H r14] THE SEA AIR'S OWN PHASE AT GOLDEN HOUR (the user, 2026-12-04, on the tan 16:30: "look at the haze too"): one Cornette-Shanks lobe
+   of g .8 puts 1.6x a maritime aerosol's light at 10 deg from the sun and 1.4x at 20 deg (LOWTRAN 7's Mie table for the Shettle-Fenn
+   maritime model at 80 % RH, 550 nm), a tenth of its spike within ~4 deg and a seventh of its backscatter: a creamy glow 10-35 deg round
+   a low sun, in front of every backlit cloud. atmPhaseMar is a three-lobe Henyey-Greenstein fit to that table (rms .13 in log; g .76,
+   OPAC's maritime clean .77): a tight bright aureole, a weaker shoulder. By a sun from 2 to 5 deg up (ATM_PH): the sunset's glow, its
+   floating bodies' light (.135-.150 of the sky) and its exposure were tuned on the single lobe and keep it; the moon's sky too */
+const float ATM_PH = ${(function () { let v = 1; /*@lab*/ const q = new URLSearchParams(location.search).get("p.atm.ph"); if (q) v = +q; /*@end*/ return v.toFixed(4); })()};
+/* the marine haze's scale height, .6 km x the column's spread (each atmo program sets it from uZk, below) */
+float atmHazeH = .6;
 /* scattering (rgb Rayleigh, a particles) and extinction at altitude h km; kF scales the weather's fog */
 void atmMediumF(float h, float kF, out vec3 scR, out float scM, out vec3 ext) {
   h = max(h, 0.);
-  float dR = exp(-h / 8.), dM = exp(-h / 1.2), dH = exp(-h / .6), dF = exp(-h / max(uA0.z, .05)) * kF;
+  float dR = exp(-h / 8.), dM = exp(-h / 1.2), dH = exp(-h / atmHazeH), dF = exp(-h / max(uA0.z, .05)) * kF;
   float dO = max(0., 1. - abs(h - 25.) / 15.);
   scR = ATM_RAY * dR;
   scM = ATM_MIE_S * dM + uA0.x * .9 * dH + uA0.y * .99 * dF;
@@ -72,7 +82,9 @@ vec3 atmUnder(float dKm) {
   return texelFetch(sAmbient, ivec2(4, 0), 0).rgb * uA1.z * exp(-max(uA1.y - dKm, 0.) / 3.);
 }
 float atmPhaseR(float c) { return 3. / (16. * PI) * (1. + c * c); }
-float atmPhaseM(float c) { float g2 = ATM_G * ATM_G; return 3. / (8. * PI) * ((1. - g2) * (1. + c * c)) / ((2. + g2) * pow(max(1. + g2 - 2. * ATM_G * c, 1e-4), 1.5)); }
+float atmPhaseCS(float c) { float g2 = ATM_G * ATM_G; return 3. / (8. * PI) * ((1. - g2) * (1. + c * c)) / ((2. + g2) * pow(max(1. + g2 - 2. * ATM_G * c, 1e-4), 1.5)); }
+float atmPhaseMar(float c) { return .2294 * wxHG(c, .97) + .7228 * wxHG(c, .78) + .0478 * wxHG(c, -.6); }
+float atmPhaseM(float c) { float k = ATM_PH * smoothstep(.035, .087, uSun.y); return k > 0. ? mix(atmPhaseCS(c), atmPhaseMar(c), k) : atmPhaseCS(c); }
 /* Bruneton's transmittance parameterisation */
 vec2 atmTransUV(float r, float mu) {
   float H = sqrt(R_T * R_T - R_G * R_G), rho = sqrt(max(0., r * r - R_G * R_G));
@@ -273,20 +285,29 @@ WX.pass((function () {
   /* [K r13] the rain deck's tuning in this pass, as constants in its shaders (lab: p.atm.<name>=) */
   const AK = (k, v) => { /*@lab*/ const q = new URLSearchParams(location.search).get("p.atm." + k); if (q !== null && q !== "") v = +q; /*@end*/ return (+v).toFixed(4); };
   let T = null;                       // { trans, ms, sky, moon, ap, amb } and their FBOs
-  const lut = { vis: -1, fogH: -1, precip: -1, age: 99, haze: 0.03, fog: 0, H: 0.5, fresh: 0, moonWas: 0 };
+  const lut = { vis: -1, fogH: -1, precip: -1, age: 99, haze: 0.03, fog: 0, H: 0.5, zk: 1, fresh: 0, moonWas: 0 };
   let moonOn = 0;
   /* [round 5] AMBIENT holds a frame made from a valid cloud buffer */
   let ambOK = false;
   /*@lab*/ WX.param("sky.flAP", 1, 0, 4, 0.05, "sky"); WX.param("sky.flAmb", 1, 0, 4, 0.05, "sky"); WX.param("sky.apShadow", 1, 0, 1, 0.05, "sky"); /*@end*/
 
   /* sigma split: the marine haze takes up to 0.03 km^-1 (render.md 13.2), the fog the rest */
-  function medium(W) {
+  /* [H r14] THE SEA AIR'S COLUMN OVER OPAC'S DEPTH (the tan 16:30): the haze (H .6 km) and the "fog" (the rest of the visibility, H
+     W.fogH .5 km) put a maritime column (AOD .07-.08 at 45-56 %, right for remote oceans) into half the depth OPAC's maritime types give
+     it (a scale height of 1 km, Hess et al. 1998), so the air at the eye was 1.4-1.7x clean maritime air's (.13-.15 /km against .09) and
+     its first kilometre a third of a backlit cloud's shade toward a low sun. ZK spreads the column over ZK x its scale heights (the
+     column, the light it takes from the sun and the far haze kept; the air at the eye 1 / ZK), by a sun from 2 to 5 deg up (sY the
+     sun's sine; the sunset's glow and bodies were tuned on the shallow layer and keep it) and in fair weather (out by cover .6-.75:
+     the decks, the rain and the storm keep their visibility) */
+  function medium(W, sY) {
+    let ZK = 2; /*@lab*/ const q = new URLSearchParams(location.search).get("p.atm.zk"); if (q) ZK = +q; /*@end*/
+    const zk = 1 + (ZK - 1) * WX.util.smooth(0.035, 0.087, sY) * (1 - WX.util.smooth(0.6, 0.75, W.cov || 0));
     const tot = Math.max(3.912 / Math.max(W.vis, 0.3) - 0.016, 0.004);
     const haze = Math.min(0.03, tot);
     /* [round 2] in rain the drops carry about half of the lost visibility themselves, in curtains (clouds.js
        cldRain): the uniform fog keeps the rest, so the cloud base shows between the shafts */
     /* [round 3] .75 (was .65): the curtains carry more of it, with clearer air between them (REVIEW-2) */
-    return { haze, fog: Math.max(0, tot - haze) * (1 - 0.75 * W.precip), H: W.fogH };
+    return { haze: haze / zk, fog: Math.max(0, tot - haze) * (1 - 0.75 * W.precip) / zk, H: W.fogH * zk, zk };
   }
 
   /* [round 3] the night library's own light (contract 1.3, E): the clear night sky's mean radiance lights the haze and,
@@ -294,6 +315,7 @@ WX.pass((function () {
   const nightLib = () => (WX.libs.night || "").indexOf("wxNightAmbient") >= 0;
   const NIGHT = () => nightLib() ? "#define WX_NIGHT_AMB 1\nvec3 atmNightAmb() { return wxNightAmbient(); }\n" : "vec3 atmNightAmb() { return vec3(0.); }\n";
   const LUTS = `
+    uniform float uZk;
     float atmSph(vec3 ro, vec3 rd, float R) {      // far hit, or -1
       float b = dot(ro, rd), c = dot(ro, ro) - R * R, d = b * b - c;
       return d < 0. ? -1. : -b + sqrt(d);
@@ -327,6 +349,7 @@ WX.pass((function () {
       P.trans = R.program("atmo.trans", { libs: ["atmo"], fs: LUTS + `
         uniform int uN; out vec4 o;
         void main() {
+          atmHazeH = .6 * max(uZk, 1.);
           vec2 uv = (gl_FragCoord.xy - .5) / vec2(255., 63.);
           float H = sqrt(R_T * R_T - R_G * R_G), rho = H * uv.y, r = sqrt(rho * rho + R_G * R_G);
           float dmin = R_T - r, dmax = rho + H, d = dmin + uv.x * (dmax - dmin);
@@ -347,6 +370,7 @@ WX.pass((function () {
       P.ms = R.program("atmo.ms", { libs: ["atmo"], fs: LUTS + `
         uniform int uNd, uNs; out vec4 o;
         void main() {
+          atmHazeH = .6 * max(uZk, 1.);
           vec2 uv = (gl_FragCoord.xy - .5) / 31.;
           float muS = uv.x * 2. - 1., r = R_G + .01 + uv.y * (R_T - R_G - .02);
           vec3 sd = vec3(sqrt(max(0., 1. - muS * muS)), muS, 0.), ro = vec3(0., r, 0.);
@@ -377,6 +401,7 @@ WX.pass((function () {
       P.sky = R.program("atmo.skyview", { libs: ["atmo", "clouds"], fs: LUTS + `
         uniform float uLightMu; uniform int uN; out vec4 o;
         void main() {
+          atmHazeH = .6 * max(uZk, 1.);
           vec2 uv = (gl_FragCoord.xy - .5) / vec2(191., 107.);
           float r = R_G + wxEye * 1e-3;
           float vh = sqrt(r * r - R_G * R_G), beta = acos(vh / r), zha = PI - beta, vz;
@@ -411,6 +436,7 @@ WX.pass((function () {
       P.ap = R.program("atmo.ap", { libs: ["atmo", "clouds"].concat(nightLib() ? ["night"] : []), fs: NIGHT() + LUTS + `
         uniform int uN; uniform vec4 uFlK; out vec4 o;
         void main() {
+          atmHazeH = .6 * max(uZk, 1.);
           float slice = floor(gl_FragCoord.x / 32.);
           vec2 uv = vec2(mod(gl_FragCoord.x, 32.), gl_FragCoord.y) / 32.;
           uv = (uv * 32. - .5) / 31.;
@@ -472,6 +498,7 @@ WX.pass((function () {
           return L;
         }
         void main() {
+          atmHazeH = .6 * max(uZk, 1.);
           int k = int(gl_FragCoord.x);
           if (k == 4) {
             /* [round 3] texel 4: the clear sky just above the horizon beyond a storm (haze only, no cloud shadow), the
@@ -572,12 +599,12 @@ WX.pass((function () {
     },
     ubo(F, R, set) {
       if (F.world) {
-        const m = medium(F.W);
+        const m = medium(F.W, F.sun.dir[1]);
         lut.age++;
         const moved = lut.vis < 0 || Math.abs(F.W.vis / lut.vis - 1) > 0.01 || Math.abs(F.W.fogH - lut.fogH) > 0.005 ||
-          Math.abs(F.W.precip - lut.precip) > 0.01;
+          Math.abs(F.W.precip - lut.precip) > 0.01 || Math.abs(m.zk - lut.zk) > 0.01;
         if (moved && lut.age >= 4) {
-          lut.vis = F.W.vis; lut.fogH = F.W.fogH; lut.precip = F.W.precip; lut.haze = m.haze; lut.fog = m.fog; lut.H = m.H;
+          lut.vis = F.W.vis; lut.fogH = F.W.fogH; lut.precip = F.W.precip; lut.haze = m.haze; lut.fog = m.fog; lut.H = m.H; lut.zk = m.zk;
           lut.dirty = true; lut.age = 0;
         }
         const sunEl = Math.asin(Math.max(-1, Math.min(1, F.sun.dir[1]))) * 180 / Math.PI;
@@ -605,23 +632,23 @@ WX.pass((function () {
         /*@lab*/ if (R.p("sky.cut") & 16) both = true; /*@end*/
         const odd = (R.worldIndex & 1) === 1;
         if (lut.dirty) {
-          R.draw(P.trans, T.trans.fb, { uN: 48 });
-          R.draw(P.ms, T.ms.fb, { uNd: 8, uNs: 20 });
+          R.draw(P.trans, T.trans.fb, { uN: 48, uZk: lut.zk });
+          R.draw(P.ms, T.ms.fb, { uNd: 8, uNs: 20, uZk: lut.zk });
           lut.dirty = false;
         }
         lut.fresh++; lut.moonWas = moonOn;
         if (both || !odd) {
-          R.draw(P.sky, T.sky.fb, { uLightMu: sunMu, uN: 24 });      // [round 3] 24 steps (was 32): the Intel budget
-          if (moonOn) R.draw(P.sky, T.moon.fb, { uLightMu: moonMu, uN: 24 });
+          R.draw(P.sky, T.sky.fb, { uLightMu: sunMu, uN: 24, uZk: lut.zk });      // [round 3] 24 steps (was 32): the Intel budget
+          if (moonOn) R.draw(P.sky, T.moon.fb, { uLightMu: moonMu, uN: 24, uZk: lut.zk });
         }
         let flk = [1, 1, 1, 1]; /*@lab*/ flk = [R.p("sky.flAP"), R.p("sky.flAmb"), R.p("sky.apShadow"), 1]; /*@end*/
-        if (both || odd) R.draw(P.ap, T.ap.fb, { uN: 12, uFlK: flk });      // [round 3] 12 steps (was 16): the Intel budget; quadratic spacing keeps the near slices fine
+        if (both || odd) R.draw(P.ap, T.ap.fb, { uN: 12, uFlK: flk, uZk: lut.zk });      // [round 3] 12 steps (was 16): the Intel budget; quadratic spacing keeps the near slices fine
         const prev = R.priv.skyCloudPrev, cv = !!(prev && R.priv.skyCloudValid);
         /* [round 5] NO WARM FRAME AT A TIER CHANGE (REVIEW-4 #7, B's diagnosis): a resize invalidates the cloud buffer for a frame,
            and AMBIENT then took the deck's light from the diffuse-transmission estimate (the sun's warm light through the deck)
            instead of the trace's grey mean, and the sea's foam, the bursts and the cove went tan for one frame. While the
            buffer is invalid AMBIENT keeps its last valid frame (it is not size-dependent); before any, it is made as before */
-        if (cv || !ambOK) { R.draw(P.amb, T.amb.fb, { uCloudPrev: prev || T.ms, uCloudValid: cv ? 1 : 0, uFlK: flk }); if (cv) ambOK = true; }
+        if (cv || !ambOK) { R.draw(P.amb, T.amb.fb, { uCloudPrev: prev || T.ms, uCloudValid: cv ? 1 : 0, uFlK: flk, uZk: lut.zk }); if (cv) ambOK = true; }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       },
     },

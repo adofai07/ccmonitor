@@ -164,10 +164,10 @@ WX.pass((function () {
      the key light (rkey, an exponent on the mottle), the edge light's forward rim (rrim), the deck's forward lobe (rg), the
      base volume's mip bias (rmip), the seams' smooth minimum (scK), shift (scS), width (scW) and wander (scF) */
   const LK = (k, v) => { /*@lab*/ const q = new URLSearchParams(location.search).get("p.cld." + k); if (q !== null && q !== "") v = +q; /*@end*/ return (+v).toFixed(4); };
-  /* [A r13 fix] the shadow map's most steps under a low key: 12, round 13's map, as shipped (lab p.cld.shx=24: the finer march under a
-     sun 3-17 deg up, below; it also put the cove's cliffs and the sea's glitter at the user's 16:30 in the clouds' shadow, and the sea
-     and the cove are not this round's) */
-  const SHX = +LK("shx", 12);
+  /* [A r13 fix] the shadow map's most steps under a low key (lab p.cld.shx; 12 = round 13's map). [H r14] 24: the finer march under a
+     sun 3-17 deg up (below), the sun only; it moves the clouds' shadows on the sea and the cove with the clouds that cast them (the
+     16:30 glitter shaded on one field, lit on another: where the 12-step map missed the cloud between them and the sun) */
+  const SHX = +LK("shx", 24);
   /*@lab*/ WX.param("cld.amb", CK[0], 0, 4, 0.05, "sky"); WX.param("cld.arch", CK[1], 0, 4, 0.05, "sky");
   WX.param("cld.deep", CK[2], 0, 4, 0.05, "sky"); WX.param("cld.powder", CK[3], 0, 2, 0.05, "sky");
   WX.param("cld.dbg", 0, 0, 11, 1, "sky"); WX.param("sky.under", 1, 0, 2, 0.05, "sky"); WX.param("sky.cut", 0, 0, 31, 1, "sky");
@@ -1848,7 +1848,7 @@ WX.pass((function () {
            over 13-24 steps a band of the map half as tall (8 bands, not 4): about the same texels x steps a world frame, the map whole
            every 8 world frames (a cloud at 12 m/s moves 3 m of its 188 m texels meanwhile) */
         const kd = F.sun.dir[1] > Math.sin(-6 * Math.PI / 180) ? F.sun.dir : F.moon.dir, kY = Math.max(kd[1], 0.035);
-        const kLo = Math.min(Math.max((kY - 0.052) / 0.035, 0), 1), need = Math.min(3.6 / kY, SHX);
+        const kLo = Math.min(Math.max((kY - 0.052) / 0.035, 0), 1), need = kd === F.sun.dir ? Math.min(3.6 / kY, SHX) : 12;   // [H r14] the moon: 12
         let shN = Math.round(12 + Math.max(need - 12, 0) * kLo * kLo * (3 - 2 * kLo));
         /*@lab*/ if (+LK("shn", 0) > 0) shN = +LK("shn", 0) | 0; /*@end*/
         const nb = shN > 12 ? 8 : 4, rows = 256 / nb;
