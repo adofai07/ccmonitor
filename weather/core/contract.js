@@ -49,7 +49,7 @@
    scope; every module only ever refers to WX, so nothing else changes.                      */
 var WX = (typeof window !== "undefined" && window.WX) || {};
 if (typeof window !== "undefined") window.WX = WX;
-WX.CONTRACT = "1.4.2";   // [1.4.2] (stream L, round 11): the lighthouse's optic has ONE beam (the user: "a ray of light behind the lighthouse's direction"): uBeaconB.x is its bearing, wxBeacon lights by it alone, WX.BEACON.turn 8 s from WX.BEACON.phase (the window's flash at the instants round 10's had: the sea's clock 1.067 mod 8 s); the bolt slot draws the beam's shaft at every bearing and a steady glare round the lantern at twilight (the light between flashes; no layout change). [1.4.1] additive (stream L, round 8): the lighthouse at the right head's tip (WX.BEACON az/km/lampM), R.beacon.base, WX.BEACON.dayLum (a photocell on the scene's light), SCENE's alpha < 0 marks the lamp's light (-Y) for post (every other writer keeps 0..1). [1.4] additive (stream L, round 7): the lighthouse: uBeacon, uBeaconC, uBeaconB appended to the UBO, wxBeacon, R.beacon, WX.BEACON (section 10); W.accent and hooks.accent (api.js) hand the page's accent to the passes as F.accent. [1.3] additive: R.coast.lamps holds 4 lights; WX.TAA.hist is LINEAR-filtered; [1.3.1] the sea grid 8 px at T0-T2; [1.3.2] the storm's lightning nearer (CHANGES-3.md); [1.3.3] a day flash twice as bright, 3 a minute from 92.5 %; [1.3.4] T0 draws 1000 rain streaks, a strike after a long wait is seen; [1.3.5] T0-T1 split the world frame over two frames (worldSplit); [1.3.6] the Frame rate and Graphics card settings (hooks.fps, hooks.gpu, W.fps, W.gpu), Quality only sets the detail
+WX.CONTRACT = "1.4.4";   // [1.4.4] (stream A, round 13 fix): WX.windAt's aloft.speed 12-25 m/s (was 8-25): the clouds drift 1.5 times as fast at low readings. [1.4.3] (stream S, round 13): WX.windAt's aloft.dir, the clouds' drift, comes from 70 deg left (was 30): the layers cross the view; aloft.lean (new) keeps round 12's wind aloft for the tops' lean and the rain's slant, and uAloft.xy is it (renderer.js); DRIFT_K.cirrus 1.8 / sqrt(5), read through sky.js's lattice map (veered 26.6 deg, the same speed). [1.4.2] (stream L, round 11): the lighthouse's optic has ONE beam (the user: "a ray of light behind the lighthouse's direction"): uBeaconB.x is its bearing, wxBeacon lights by it alone, WX.BEACON.turn 8 s from WX.BEACON.phase (the window's flash at the instants round 10's had: the sea's clock 1.067 mod 8 s); the bolt slot draws the beam's shaft at every bearing and a steady glare round the lantern at twilight (the light between flashes; no layout change). [1.4.1] additive (stream L, round 8): the lighthouse at the right head's tip (WX.BEACON az/km/lampM), R.beacon.base, WX.BEACON.dayLum (a photocell on the scene's light), SCENE's alpha < 0 marks the lamp's light (-Y) for post (every other writer keeps 0..1). [1.4] additive (stream L, round 7): the lighthouse: uBeacon, uBeaconC, uBeaconB appended to the UBO, wxBeacon, R.beacon, WX.BEACON (section 10); W.accent and hooks.accent (api.js) hand the page's accent to the passes as F.accent. [1.3] additive: R.coast.lamps holds 4 lights; WX.TAA.hist is LINEAR-filtered; [1.3.1] the sea grid 8 px at T0-T2; [1.3.2] the storm's lightning nearer (CHANGES-3.md); [1.3.3] a day flash twice as bright, 3 a minute from 92.5 %; [1.3.4] T0 draws 1000 rain streaks, a strike after a long wait is seen; [1.3.5] T0-T1 split the world frame over two frames (worldSplit); [1.3.6] the Frame rate and Graphics card settings (hooks.fps, hooks.gpu, W.fps, W.gpu), Quality only sets the detail
 WX.LAB_MARKERS = { open: "/" + "*@lab*" + "/", close: "/" + "*@end*" + "/" };   // concatenated: a literal here would be stripped
 
 WX.mods = WX.mods || [];          // registered passes, in load order
@@ -150,7 +150,10 @@ WX.dirOf = function (elDeg, rightDeg) {
    The director (core/director.js) owns every field; the renderer never walks anything.
    Times and offsets are float64 in JS and arrive WRAPPED; nothing unbounded reaches a shader. */
 WX.PERIOD = { ocean: 1024, rain: 240, twinkle: 600, slow: 3600, driftKm: 420, seaM: 840 };
-WX.DRIFT_K = { weather: 1.0, shape: 0.8, cirrus: 1.8, curl: 0.3 };   // x the wind aloft
+/* [r13 S] cirrus .805 = 1.8 / sqrt(5): sky.js reads the cirrus drift through the integer lattice map (2x + z, 2z - x), which
+   turns it 26.6 deg clockwise (the wind veering with height, from 70 deg left at the cumulus to 43 deg left at 9 km) and
+   lengthens it sqrt(5) times, so the cirrus still travel 1.8 x the wind aloft; a wrap of 420 km maps to multiples of 420 */
+WX.DRIFT_K = { weather: 1.0, shape: 0.8, cirrus: 1.8 / Math.sqrt(5), curl: 0.3 };   // x the wind aloft
 WX.frameDefaults = function () {
   return {
     dt: 1 / 60,                 // s since the last frame, <= 0.1
@@ -225,7 +228,7 @@ WX.UBO = [
   ["uWx2", "vec4", "x U10 m/s incl. gust, y swell Hs m, z fog scale height km, w storm 0..1"],
   ["uWx3", "vec4", "x mist 0..1, y lightning presence 0..1, z wet 0..1, w night 0..1"],
   ["uWind", "vec4", "xy local wind, direction of travel (unit, world xz), z U10 incl. gust m/s, w gust factor"],
-  ["uAloft", "vec4", "xy wind aloft, direction of travel (unit, world xz), z speed m/s, w unused"],
+  ["uAloft", "vec4", "xy the clouds' lean and the rain's slant (unit, world xz; [r13 S] WX.windAt's aloft.lean, round 12's wind aloft), z speed m/s, w unused"],
   ["uSwell", "vec4", "xy swell, direction of travel (unit, world xz), z period s, w Hs m"],
   ["uDrift0", "vec4", "xy weather-map layer offset km, zw shape-noise layer offset km (mod 420)"],
   ["uDrift1", "vec4", "xy cirrus layer offset km, zw curl layer offset km (mod 420)"],
@@ -449,7 +452,13 @@ WX.weatherAt = function (v, cuts, walk) {
   };
 };
 /* wind and swell, relative to the view: the wind comes off the sea 20 deg left of the view and
-   blows toward the window; the clouds aloft come from 30 deg left; the swell from 10 deg right.
+   blows toward the window; the clouds aloft come from 70 deg left; the swell from 10 deg right.
+   [r13 S] THE CLOUDS CROSS THE VIEW (the user, 2026-12-03: the clouds lacked depth; they drifted under 1 px in 8 s at the
+   horizon): from 30 deg left (round 1's, chosen with the surface wind, no other reason given in DESIGN or BRIEFS) the wind
+   aloft blew almost toward the window, and a cloud coming at the eye only grows. From 70 deg left (45-95 over the meander) it
+   crosses the view left to right, a little toward the window, so a cloud 2.5 km out slides ~6 px/s on a 2560 px panel and one
+   at 20 km under 1: the parallax of a layer. 40 deg from the cumulus' stretch and the cirrus' fibres (clouds.js, made along the
+   old mean), which the eye does not read; the cirrus' drift is turned 26.6 deg further clockwise in sky.js (a veer with height).
    [1.2] It LOOPS, so a reading that sits flat repeats exactly and the hold tests can compare t0 with
    t0 + P. The local wind (its 10-degree meander and the three gusts, which drive the sea, the ship,
    the rain's slant and the trees) runs on whole cycles of the sea's 1024 s (WX.PERIOD.ocean): one
@@ -464,10 +473,19 @@ WX.windAt = function (W, clock, out) {
   const tL = (two * (num ? clock : clock.ocean)) / WX.PERIOD.ocean, tA = (two * (num ? clock : clock.slow)) / WX.PERIOD.slow;
   const mLocal = 10 * Math.sin(tL), mAloft = 25 * Math.sin(tA + 1.3);
   const g = 1 + (0.05 + 0.15 * W.storm) * (0.5 * Math.sin(140 * tL) + 0.3 * Math.sin(78 * tL + 2) + 0.2 * Math.sin(34 * tL + 4));
-  const o = out || { wind: { dir: [0, 0], U10: 0, gust: 1 }, aloft: { dir: [0, 0], speed: 0 }, swell: { dir: [0, 0], T: 0, Hs: 0 } };
+  const o = out || { wind: { dir: [0, 0], U10: 0, gust: 1 }, aloft: { dir: [0, 0], speed: 0, lean: [0, 0] }, swell: { dir: [0, 0], T: 0, Hs: 0 } };
+  if (!o.aloft.lean) o.aloft.lean = [0, 0];
   const from = (deg, d) => { d[0] = -Math.sin(deg * D); d[1] = -Math.cos(deg * D); return d; };   // direction of travel, world xz
   from(-20 + mLocal, o.wind.dir); o.wind.U10 = W.U10 * g; o.wind.gust = g;
-  from(-30 + mAloft, o.aloft.dir); o.aloft.speed = wxLerp(8, 25, wxClamp((W.U10 - 3) / 23, 0, 1));
+  /* [A r13 fix] 12 m/s in light air, not 8 (REVIEW-13 A6: 0.3-1 px/s mid-sky at the user's readings, motion only for someone who watches
+     for it): a fair-weather cumulus layer's wind is 5-15 m/s; at 12 the clouds at 6-10 km cross 1.5 times as fast. The storm's 25 kept.
+     A speed, not a period: the drift's 420 km wrap, the meander's 3600 s and the scud's 630 km are as they were */
+  from(-70 + mAloft, o.aloft.dir); o.aloft.speed = wxLerp(12, 25, wxClamp((W.U10 - 3) / 23, 0, 1));
+  /* [r13 S] the shear, apart from the drift: the cumulus' tops lean and the rain slants along round 12's wind aloft (from 30 deg
+     left, the same meander), so their shapes stay round 11's (a sideways lean of .3 km per km sheared the rounded turrets into
+     peaks at 16:30, look/lean-1630-x2.jpg); the drift (dir) crosses the view. A shear across the wind is common in a shallow
+     cumulus layer. The renderer's uAloft.xy is this */
+  from(-30 + mAloft, o.aloft.lean);
   from(10, o.swell.dir); o.swell.T = W.swellT; o.swell.Hs = W.swellHs;
   return o;
 };

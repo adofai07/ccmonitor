@@ -293,7 +293,8 @@ WX.renderer = function (canvas, gl, opts = {}) {
     const night = 1 - WX.util.smooth(-10 * D, -2 * D, sunEl);
     set("uWx3", W.mist, W.bolt, W.wet, night);
     set("uWind", wn.wind.dir[0], wn.wind.dir[1], wn.wind.U10, wn.wind.gust);
-    set("uAloft", wn.aloft.dir[0], wn.aloft.dir[1], wn.aloft.speed, 0);
+    const ln = wn.aloft.lean || wn.aloft.dir;                       // [r13 S] the shear (contract WX.windAt), not the drift's direction
+    set("uAloft", ln[0], ln[1], wn.aloft.speed, 0);
     set("uSwell", wn.swell.dir[0], wn.swell.dir[1], wn.swell.T, wn.swell.Hs);
     const d = F.drift;
     set("uDrift0", d.weather[0], d.weather[1], d.shape[0], d.shape[1]);

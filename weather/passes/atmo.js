@@ -270,6 +270,8 @@ vec3 wxAmbient(float up) {
 
 WX.pass((function () {
   const P = {};
+  /* [K r13] the rain deck's tuning in this pass, as constants in its shaders (lab: p.atm.<name>=) */
+  const AK = (k, v) => { /*@lab*/ const q = new URLSearchParams(location.search).get("p.atm." + k); if (q !== null && q !== "") v = +q; /*@end*/ return (+v).toFixed(4); };
   let T = null;                       // { trans, ms, sky, moon, ap, amb } and their FBOs
   const lut = { vis: -1, fogH: -1, precip: -1, age: 99, haze: 0.03, fog: 0, H: 0.5, fresh: 0, moonWas: 0 };
   let moonOn = 0;
@@ -417,6 +419,14 @@ WX.pass((function () {
           vec3 eyeM = vec3(0., wxEye, 0.);
           float cS = dot(rd, uSun.xyz), cM = dot(rd, uMoon.xyz);
           float pRs = atmPhaseR(cS), pMs = atmPhaseM(cS), pRm = atmPhaseR(cM), pMm = atmPhaseM(cM);
+          /* [K r13] UNDER A RAIN DECK THE AIR IS LIT FROM THE DECK, AND MOST FROM ITS PART ROUND THE SUN'S BEARING (clouds.js: the light that
+             leaves the deck keeps a broad forward lobe through its thinner parts): the haze toward a sun behind the deck brightens, so the
+             band over the horizon under it is lighter and warmer on the sun's bearing (ref/sky rd-hollicombes), not one even grey. The
+             share ahd of the deck's light, by how closed the sky is (1 - uA1.x), under the rain deck (cover .6-.7 in, as clouds.js's
+             kRd) and not under the storm; the clear sky's own light above
+             the deck as before. Only past ah0-ah1 km: the cove, the lighthouse and the near sea keep their air (a veil toward the sun
+             hazed the headland and the lamp) */
+          float hgD = (wxHG(cS, ${AK("ahg", .55)}) * 12.566 - 1.) * ${AK("ahd", .35)} * (1. - uA1.x) * smoothstep(.6, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w));
           vec3 rdm = vec3(rd.x, -rd.y, rd.z);
           float cSm = dot(rdm, uSun.xyz), cMm = dot(rdm, uMoon.xyz);
           float pRsm = atmPhaseR(cSm), pMsm = atmPhaseM(cSm), pRmm = atmPhaseR(cMm), pMmm = atmPhaseM(cMm);
@@ -438,7 +448,7 @@ WX.pass((function () {
             float muS = dot(up, uSun.xyz), muM = dot(up, uMoon.xyz);
             float sv = mix(1., wxCloudShadow(pM), uFlK.z), deck = mix(uA1.x, 1., 1. - below);
             deck = mix(deck, 1., smoothstep(.3, .6, uWx2.w) * smoothstep(uA1.y, uA1.y + 4., dK));
-            vec3 Ss = (sR * (mir ? pRsm : pRs) + sM * (mir ? pMsm : pMs)) * atmLightT(pr, muS, .0047) * sv + (sR + sM) * atmMS(pr, muS) * deck;
+            vec3 Ss = (sR * (mir ? pRsm : pRs) + sM * (mir ? pMsm : pMs)) * atmLightT(pr, muS, .0047) * sv + (sR + sM) * atmMS(pr, muS) * deck * (1. + (mir ? 0. : below * hgD * smoothstep(${AK("ah0", 4)}, ${AK("ah1", 12)}, t)));
             vec3 S = Ss * sE;
             if (moon) S += ((sR * (mir ? pRmm : pRm) + sM * (mir ? pMmm : pMm)) * atmLightT(pr, muM, .0045) * sv + (sR + sM) * atmMS(pr, muM) * deck) * mE;
             /* [1.2] a flash lights the haze and the rain's fog round it (wxFlashE: one falloff for every receiver,

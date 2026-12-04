@@ -41,6 +41,23 @@
      - the underside a body's cut below its equator (cuh): flat inside, curving up into the side over the outer ring; the base's
        distance scale 2, not 3 (softer, wispier); a backlit body's extinction toward a low sun from 20 deg (bxh); the turret-scale
        octaves shade the walls a quarter stop (bmw).
+   [C r13: the depth (the user: "the clouds are lacking depth"); fair weather by day only (a1W): sunset, dusk and trace8 as before]
+     - the octaves' extinction .7^k by day (msb; was .4^k, the third octave through ~2.5 km of cloud), their energy 4 (msg), every one
+       through the column's smooth field (msm, m1s 1): each turret shadows the next, the shaded sides and bases are the sky's and the
+       sea's light, blue-grey, several times darker than the sunlit faces; the cone's reach jittered +-15 % (cjr), not +-40 %, so the
+       steeper octaves draw no stipple; the dome's light on the tops greys a little at golden hour (dgy). By the sun only (sK, the
+       integrator's): under the moon the cumulus keep round 12's light (night10's label, 4.72 -> 5.21:1).
+   [K r13: the rain deck (cover .6-.7 in, the storm's weight out; 0 in fair weather and in the storm)]
+     - its thickness in bands and thin between them (a 21 km octave, a steeper ramp, the thinnest .45 of the layer); its base's light
+       given a direction (the overcast's limb darkening, a broad forward lobe round the sun's bearing, the thick cores darker);
+       ragged dark scud under it (its own 70 m ramp, half as many again, 1.5x the weather's drift); the rain under the cores lit by
+       them; the cone skipped from an optical depth of 120 under it. atmo.js: the far air under the deck lit toward the sun.
+   [A r13 fix: REVIEW-13 A1-A3, A8]
+     - the air just in front of a cumulus, per pixel, in the clouds' shadow (the shadow map at three points of its last 6 km, by a sun
+       from 2-4 deg up): the backlit bodies at golden hour darker under their lit rims; the far cumulus fade toward the clear sky
+       behind them from 10 to 35 km, by day (their transmittance, the cover, kept);
+     - under the rain deck the air and the rain from 1 km out take the deck above them (thick or thin) and its forward lobe round the
+       sun's bearing; the deck's own lobe falls with its mean depth, not each column's (a glow on the sun's bearing behind a thick band).
 
    Fields (all periods divide the 420 km drift wrap, so nothing jumps when a drift offset wraps):
      base   128^3 RGBA8, a 7 km tile     R Perlin-Worley, GBA Worley fBm at 4, 8, 16 per tile; read rotated
@@ -147,6 +164,10 @@ WX.pass((function () {
      the key light (rkey, an exponent on the mottle), the edge light's forward rim (rrim), the deck's forward lobe (rg), the
      base volume's mip bias (rmip), the seams' smooth minimum (scK), shift (scS), width (scW) and wander (scF) */
   const LK = (k, v) => { /*@lab*/ const q = new URLSearchParams(location.search).get("p.cld." + k); if (q !== null && q !== "") v = +q; /*@end*/ return (+v).toFixed(4); };
+  /* [A r13 fix] the shadow map's most steps under a low key: 12, round 13's map, as shipped (lab p.cld.shx=24: the finer march under a
+     sun 3-17 deg up, below; it also put the cove's cliffs and the sea's glitter at the user's 16:30 in the clouds' shadow, and the sea
+     and the cove are not this round's) */
+  const SHX = +LK("shx", 12);
   /*@lab*/ WX.param("cld.amb", CK[0], 0, 4, 0.05, "sky"); WX.param("cld.arch", CK[1], 0, 4, 0.05, "sky");
   WX.param("cld.deep", CK[2], 0, 4, 0.05, "sky"); WX.param("cld.powder", CK[3], 0, 2, 0.05, "sky");
   WX.param("cld.dbg", 0, 0, 11, 1, "sky"); WX.param("sky.under", 1, 0, 2, 0.05, "sky"); WX.param("sky.cut", 0, 0, 31, 1, "sky");
@@ -372,13 +393,19 @@ WX.pass((function () {
       /* scud (pannus): ragged shreds 100-300 m under a wet deck, carried by the whole wind aloft (a fifth faster
          than the deck's own lumps, which ride the shape layer), so they race under it; the base's inverted
          billows tear them */
+      /* [K r13] (and faster still: rsv x the weather's drift, so under the deck's slow lumps the shreds visibly race, as one wind
+         field (the deck's lumps ride .8 of it). The field's periods (35 and 17.5 km along its lattice) divide 420 rsv km for rsv 1.25,
+         1.5 or 2, so a wrap of the drift offset moves it by whole periods) */
       if (w.a > .3 && uWx1.y > 0. && z < .06) {
-        vec2 su = vec2(3. * xz.x - 4. * xz.y, 4. * xz.x + 3. * xz.y) / 17.5;      // 53.1 deg, 3.5 km tile, 17.5 km period
+        vec2 xs = q.xz - uDrift0.xy * ${LK("rsv", 1.5)};
+        vec2 su = vec2(3. * xs.x - 4. * xs.y, 4. * xs.x + 3. * xs.y) / 17.5;      // 53.1 deg, 3.5 km tile, 17.5 km period
         /* [round 3] stretched 2:1 along one lattice axis (period 35 km: 12 in 420) into ragged streamers, not puffs */
         vec4 m = textureLod(uBase, vec3(su.x * .5, q.y / 3.5 + .37, su.y), max(lod + 1., 0.));
         /* [round 3] fragments, not a layer: ~20 % of the sky at the storm (it was half, a continuous murk 100-500 m up
            that hid the base), 60-200 m thick, 60-250 m under the base */
-        float sc = ((m.b * .5 + m.a * .5) - .714) * 8. - mix(2.4, 1.1, uWx1.y * w.a);
+        /* [K r13] (under the rain deck, 66-92 %, rsa more of them: at 80 % the shreds were too few to see under the base; at rsa 1 the
+           shreds' fine steps cost the 80 % trace ~.27 ms at T1, at .5 about half) */
+        float sc = ((m.b * .5 + m.a * .5) - .714) * 8. - mix(2.4, 1.1, uWx1.y * w.a) + ${LK("rsa", .5)} * smoothstep(.6, .72, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w));
         float zc = -.25 * b0 - .03, hw = .03 + .07 * wxSat((m.r - .7) / .26);
         f = max(f, min(sc * .08, hw - abs(z - zc)));
       }
@@ -472,6 +499,9 @@ WX.pass((function () {
       #else
       float ramp = mix(mix(mix(.1, mix(${LK("brp", .035)}, .06, nbW), cu) * (1. + ${LK("frr", 1.5)} * fry), mix(.014, ${LK("rpt", .008)}, cu), smoothstep(.12, .5, hz)), mix(.1, .22, rk * (1. - smoothstep(.1, .4, hn))) * (1. + rk), s.w.a);
       #endif
+      /* [K r13] THE SCUD IS RAGGED SHREDS, NOT HAZE (ref/sky rd-vikingbay; the user's 80 %: none to be seen): under a rain deck it took
+         the base's 440 m ramp, so the 60-200 m shreds were a faint fog. From ~60 m under the base, rsr km: a shred's own edge */
+      ramp = mix(ramp, ${LK("rsr", .07)}, rk * s.w.a * (1. - smoothstep(-.1, -.04, s.z)));
       float d = wxSat(f2 / (max(ramp, cldFoot * 1.5) * uCS.z));
       /* [round 6] SMALL CUMULUS ARE OPTICALLY THICK (REVIEW-5 #1, cotton puffs): a humilis 100-400 m deep came out translucent
          (an optical depth of ~5-10 across it, cld.dbg=4), so a low sun behind it lit its whole body through the forward lobe
@@ -483,13 +513,16 @@ WX.pass((function () {
       CldS s; float c = cldBase(q, lod, s); w = s.w;
       return c <= 0. || !full ? c : cldFull(s, q, lod, false);
     }
+    /* [A r13 fix] the weather map's texel the last cldRain read (the trace's rain loop lights the air under the deck by its thickness) */
+    vec4 cldRW = vec4(.7);
     /* the rain below the base: grey curtains hanging from the wet cells, slanted downwind */
     float cldRain(vec3 q) {
       if (uWx1.y <= 0.) return 0.;
       float below = uWx0.z - q.y;
       if (below < 0.) return 0.;
       vec2 xz = q.xz - uAloft.xy * below * .45;
-      float g = cldWx(xz).g;
+      cldRW = cldWx(xz);
+      float g = cldRW.g;
       float n = textureLod(uBase, cldBaseUV(vec3(xz.x - uDrift0.z, q.y * .3, xz.y - uDrift0.w)) * 2., 2.).g;
       /* curtains with gaps between them: the shafts of a cell, 1-2 km, slanted downwind */
       g = wxSat(g * smoothstep(.45, .85, n) * 1.8);
@@ -577,23 +610,44 @@ WX.pass((function () {
            (the sky's or the surface's own aerial perspective, times this T) is taken out at the end */
         float phR = mix(wxHG(cosT, .55), 1. / (4. * PI), .4);
         float t0 = 0.; vec3 apPrev = vec3(0.);
+        /* [A r13 fix] THE AIR UNDER A RAIN DECK IS LIT BY THE DECK ABOVE IT (REVIEW-13 A3: through the drops the 80 % deck read as a grey wall,
+           its far bands, 2-10 deg, no structure, and in the fixed sky no glow toward the sun 8 deg up behind it; ref/sky rd-hollicombes,
+           rd-tralee1, rd-killcare: darker masses under the far deck where it is thick and rains, lighter air under its thin parts, the
+           low sky brighter on the sun's bearing). The atlas lights that air by one light under the deck (uA1.x), and past the first
+           few km the rain's curtains hide what lies beyond (with a 4-12 km window this term changed nothing: the far air is the near
+           air's). Here each stretch of the air from rd0 km on (in over rd0-rd1) and the rain in it take, on the sky's rays and on the
+           sea's from 3-8 km out (the cove, the lighthouse, the ship and the near sea keep their air; the far sea's meets the sky's at
+           the horizon with no seam)
+           - the deck's diffuse transmission over that place, rak of the way: the weather map's thickness that cldRain reads there,
+             1 / (1 + rac x) against a deck of raw of the layer (the air under the thick bands darker, under the thin ones lighter, at
+             the 2-10 deg the bands' scale: B3 / B4 sL .08 / .09 -> .16 / .17 stops in the fixed sky);
+           - the forward lobe of the deck's light round the sun's bearing (as the deck's own, rgf), scattered toward us: rgw (the low
+             sky on the sun's bearing; with the deck's own lobe below, the fixed sky's glow -.16 -> +.10 stops, 16:30's +.45 -> +.73).
+           The rain deck only (cover .6-.7 in, the storm's weight out: the storm as it was) */
+        float kRA = smoothstep(.6, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w)) * (land || sea ? smoothstep(3., 8., tSurf) : 1.);
+        float rkA = ${LK("rak", .7)} * kRA, rlA = sunKey ? ${LK("rgw", .15)} * kRA * smoothstep(0., .05, Lk.y) * (wxHG(cosT, ${LK("rgf", .65)}) * 12.566 - 1.) : 0.;
         for (int i = 0; i < uNRain; i++) {
           float f1 = (float(i) + 1.) / float(uNRain), t1 = tR * f1 * f1;
           float t = mix(t0, t1, jit), dt = t1 - t0; t0 = t1;
           vec4 ap = wxAerial(rd, t1);
-          L += T * max(ap.rgb - apPrev, vec3(0.)); apPrev = ap.rgb;
+          vec3 dAp = max(ap.rgb - apPrev, vec3(0.)); apPrev = ap.rgb;
           vec3 p = ro + rd * t; float pr = length(p), alt = pr - R_G;
           if (alt < 0.) alt = -alt;
           vec3 q = vec3(p.x, alt, p.z);
           /* [round 3] the curtains thin toward the eye as the fog does (atmNear) */
           float s = cldRain(q) * atmNear(t);
+          float fA = 1. + smoothstep(${LK("rd0", 1)}, ${LK("rd1", 3)}, t) * (rkA * ((1. + ${LK("rac", 8)} * ${LK("raw", .6)}) / (1. + ${LK("rac", 8)} * cldRW.r) - 1.) + rlA);
+          L += T * dAp * fA;
           if (s <= 1e-4) continue;
           vec3 pM = vec3(p.x * 1e3, alt * 1e3, p.z * 1e3);
           vec3 key = atmLightT(pr, dot(p / pr, Lk), .0047) * keyE * wxCloudShadow(pM);
           /* [round 3] under a rain deck the rain is lit by the deck above (dim) and by the open sky's light from beyond
              the storm's edge (atmUnder), not by the whole sky-above estimate, which fed back on itself and made the
              air overhead brighter than the horizon. (A flash lights it per pixel: wxCloudAt, sky.js) */
-          vec3 amR = mix(ambSky * 1.1, ambSky * .35 + atmUnder(length(q.xz)), uA1.z);
+          /* [K r13] (under the rain deck the curtains hang from its thick, dark cores (the map's wetness follows the thickness), so the deck
+             above them is darker than the sky's mean (ambSky) by about rrv: lit by the mean, the rain overhead was a pale veil that greyed
+             the cores out, and the far showers were invisible; the light from beyond the edge (atmUnder) as before) */
+          vec3 amR = mix(ambSky * 1.1, ambSky * .35, uA1.z) * (1. - ${LK("rrv", .35)} * smoothstep(.55, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w))) * fA + atmUnder(length(q.xz)) * uA1.z;
           vec3 S = .9 * (key * phR + amR + ambBelow * .3 + town * .5);
           float e = exp(-s * dt);
           L += T * (S * ap.a) * (1. - e); T *= e;
@@ -729,14 +783,31 @@ WX.pass((function () {
           /* the light cone: 6 (or 7) taps, 40 m x 1.9^k, full detail on the first three */
           /* the cone's taps start at a jittered distance (the march's own offset, turned): fixed taps drew the
              optical depth's contours on the clouds as creases */
+          #if CLD_R8
           float od = 0., sl = .04 * (.6 + .8 * fract(jit + float(i) * .754877)); vec3 lq = q; CldS ls;
+          #else
+          /* [C r13] (the fair program's cone reach jittered +-cjr / 2 = 15 %, not +-40 %: with the octaves' extinction raised (msb, below)
+             the far taps' reach, which the jitter scales with the first, drew a stipple in the shade at 1:1, each texel its own reach;
+             at .2-.4 no contour creases at 1:1, the stipple gone at T1 and at T4 smoothed; under a low sun, where the octaves keep round 11's
+             reach, round 11's +-40 %, by the same fade as a1W below) */
+          /* [I r13] (the sun's light only, sK: under the moon, a key with a1W 1 as well, round 12's light is kept whole: C's octaves
+             gave the moonlit cumulus brighter crusted crowns over darker bodies, and with the drift across the view one of them sat
+             under the header's label at D's night10, 5.2 -> 4.72:1, under the 4.75 floor) */
+          float sK = sunKey ? 1. : 0.;
+          float cjR = mix(.8, ${LK("cjr", .3)}, smoothstep(${LK("a1l", .035)}, ${LK("a1h", .09)}, Lk.y) * sK);
+          float od = 0., sl = .04 * (1. - .5 * cjR + cjR * fract(jit + float(i) * .754877)); vec3 lq = q; CldS ls;
+          #endif
           float cuW = cldCu(w);
           vec3 LkC = Lk; float cosA = cosT;
           float dkW = sunKey ? ${LK("dkc", 1)} * smoothstep(-.026, -.05, uSun.y) * cuW : 0.;
           if (dkW > 0.) { LkC = normalize(mix(Lk, normalize(vec3(azS.x, .27, azS.y)), dkW)); cosA = dot(rd, LkC); }
           int nl = far ? 3 : Tc > .4 ? uNLight : min(uNLight, 4);    // full cone only where it shows ([round 3] .4, was .25)
           /* deep under a thick deck the key light is spent (the deck's diffusion term below carries it): no cone */
-          if (w.a > .8 && max(cs.top - cs.z, 0.) * sig / max(Lk.y, .1) > 400.) { nl = 0; od = 60.; }
+          /* [K r13] (under the rain deck from an optical depth toward the key of rct, not 400: from a sample on its base or in the scud
+             under it the cone's 2 km see od ~ 100 and more, so its single scattering is e^-100 and its last octave e^-6 of a light
+             the deck's diffusion term outweighs a thousandfold; the cones there cost the 80-88 % trace ~.2-.3 ms at T1 for nothing.
+             The storm keeps 400) */
+          if (w.a > .8 && max(cs.top - cs.z, 0.) * sig / max(Lk.y, .1) > mix(400., ${LK("rct", 120)}, smoothstep(.6, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w)))) { nl = 0; od = 60.; }
           #if !CLD_R8
           /* [A1 r11] (and the same cone through the column's field alone, without the billows: the light that has scattered many times
              is smooth over a transport length, (1 - g) / sigma ~ 120 m, so the octaves past the first read it; the billows' fine shadows,
@@ -812,8 +883,16 @@ WX.pass((function () {
              billows, for the same reason as odC) */
           float depM = far || Tc < .05 ? 1. : wxSat(mix(mix(cldDepth, depS, ${LK("dps", 1)} * cuW), cs.f - bgS, ${LK("dsm", .6)} * cuW * a1W) / .3);
           float isp = (mix(.05, mix(${LK("isf", .35)}, ${LK("isg", .9)}, a1W), cuW) + mix(1., ${LK("isd", .5)}, cuW * a1W) * pow(depM, mix(.5, 2., smoothstep(.3, .85, hnL)))) * pow(wxSat(wxRemap(hnL, 0., .2, mix(mix(.2, ${LK("isb", .4)}, cuW * a1W), .75, 1. - smoothstep(.04, .2, Lk.y)), 1.)), .8);
-          float mA = mix(.6, ${LK("msa", .8)}, cuW * a1W), mB = mix(.4, ${LK("msb", .4)}, cuW);
-          float ms = exp(-od) * mix(phs[0], phD, w.a * rainD); a = mA * mix(1., ${LK("msg", 2.5)}, cuW * a1W); b = mB;
+          /* [C r13] THE LUMPS SHADOW EACH OTHER, THE SHADE IS THE SKY'S (the user, 2026-12-03: "I feel like the clouds are lacking depth"): at noon the
+             shaded sides and bases were .4-.65 of the sunlit side (the cloud's own light 74-80 % the key's octaves in the shade, rbcloud.js): the
+             octaves' reach .4^k (2.5 km of cloud at the third) let the sun's light through every body, so no turret shadowed the next and the
+             shade was the sun's white. By day (a1W) each octave's extinction is msb^k, .7 (.7, .49, .34): the third reaches ~300 m of cloud,
+             the turrets' scale; its energy msg 4 (2.5) keeps the sunlit faces as bright; under a low sun msl .4, round 11's, as before (the
+             sunset bodies and the page's legibility at sunset untouched). The shade then is the sky's and the sea's light, blue-grey; the
+             octaves read only the column's smooth field (msm, m1s 1: the billows' fine shadows stay in the single scattering) */
+          /* [I r13] (by the sun only, sK above: under the moon msb .4, msg 2.5, msm .7, m1s .5, round 12's) */
+          float mA = mix(.6, ${LK("msa", .8)}, cuW * a1W), mB = mix(.4, mix(${LK("msl", .4)}, ${LK("msb", .7)}, a1W * sK), cuW);
+          float ms = exp(-od) * mix(phs[0], phD, w.a * rainD); a = mA * mix(1., mix(2.5, ${LK("msg", 4)}, sK), cuW * a1W); b = mB;
           #endif
           /* [round 6] A CUMULUS BETWEEN US AND THE SUN IS A DARK BODY WITH BRIGHT RIMS (ss-atsea; REVIEW-5 #1): its multiple
              scattering loses more over the cone toward the light (the octaves' .4^k extinction let a thick body glow evenly);
@@ -845,8 +924,8 @@ WX.pass((function () {
              sun than a finite cloud does (A3's sphere Monte Carlo: the far side a tenth to a fortieth of the lit face), its shade .34 -> .44 of
              the sky and the lit / shade contrast 2.32 -> 2.11 stops, REVIEW-11 A3: .42, 2.16) */
           float fBk = 1. + ${LK("bls", 3)} * smoothstep(${LK("bkg", .5)}, .97, cosT) * (1. - w.a) * (1. + ${LK("bxs", 2)} * cuW * (1. - smoothstep(.04, ${LK("bxh", .35)}, Lk.y)));
-          float odMs = mix(od, odC, ${LK("msm", .7)} * cuW * a1W) * fBk;
-          float odM1 = mix(od * fBk, odMs, ${LK("m1s", .5)} * cuW * a1W);
+          float odMs = mix(od, odC, mix(.7, ${LK("msm", 1)}, sK) * cuW * a1W) * fBk;
+          float odM1 = mix(od * fBk, odMs, mix(.5, ${LK("m1s", 1)}, sK) * cuW * a1W);
           for (int k = 1; k < 4; k++) { ms += a * exp(-(k == 1 ? odM1 : odMs) * b) * phs[k] * isp * nKk; a *= mA; b *= mB; nKk = mix(1., nKk, nKw); }
           ms *= 1. + mix(.6, mix(${LK("dpe", .3)}, ${LK("dpm", 0)}, a1W), cuW) * uCK.z * (1. - exp(-.4 * od));
           float powder = mix(1., .25 + .75 * (1. - exp(-depM * 4.)), (.55 * (.5 - .5 * cosT) + .15) * uCK.w * mix(1., ${LK("pws", .5)}, cuW * a1W));
@@ -974,6 +1053,11 @@ WX.pass((function () {
              along the ray. [A r11 fix] (from a sun dsh 5 deg up, not the horizon: under a setting sun the tops facing the zenith took its blue
              whole over the warm-grey bodies, the blue-white snow patches, REVIEW-11 A1) */
           amb = mix(amb, vec3(dot(amb, vec3(.2126, .7152, .0722))), ${LK("dss", .5)} * cuW * smoothstep(${LK("dsh", .09)}, -.05, uSun.y) * smoothstep(-.21, -.1, uSun.y));
+          /* [C r13] AND AT GOLDEN HOUR (a sun 2-12 deg up) dgy of the way (the main session's 16:30 crop: "pale-topped stones"): with the
+             key's octaves out of the shade (msb) the tops turned to the zenith took its blue whole over the warm-lit body, a pale cap with a
+             crust; the light that reaches a cumulus' top near a low sun's hours is the whole sky's, its warm half too, through the cloud's own
+             scattering. Not at sunset or after (from 2 deg down: round 11 fix's dsh window and the blue twilight as they were) */
+          amb = mix(amb, vec3(dot(amb, vec3(.2126, .7152, .0722))), ${LK("dgy", .25)} * cuW * smoothstep(.21, .1, uSun.y) * smoothstep(.035, .07, uSun.y));
           #endif
           if (kDk * cuW > 0.) amb += wxSky(rd) * (${LK("fsk", .5)} * kDk * cuW * exp(-1.5 * od) * smoothstep(.5, .95, cosA)
             * mix(1., smoothstep(.02, .12, hnL) * (1. - nW * smoothstep(.3, .8, -nS.y)), ${LK("fsb", 1)}));
@@ -984,7 +1068,32 @@ WX.pass((function () {
           /* the deck's own diffusion: the key light that crossed the column above by many scatterings */
           /* [round 3] a storm's deck (Cb, uWx2.w) diffuses it through its full optical depth: its base is darker than the
              light under its edge, as photographs show it */
-          if (wL > 0. && Lk.y > 0.) amb += keyTop * wL * .9 / PI / (1. + .11 * above * sig * mix(.7, 1.2, uWx2.w));
+          /* [K r13] A RAIN DECK'S LIGHT HAS A DIRECTION (the user's view at 80 %: "a uniform grey ceiling"; ref/sky rd-killcare,
+             rd-hollicombes, rd-tralee1). What leaves a thick slab's base is not the same in every direction: the light that diffused
+             through it leaves most strongly straight down and least at a grazing angle (the overcast sky's limb darkening, the CIE
+             overcast's (1 + 2 cos) / 3: the deck darker as it recedes toward the horizon, so it reads as a ceiling), and through its
+             thinner parts it keeps a broad forward lobe round the sun's bearing (a sun behind the deck faintly readable, a broad
+             brightening warmer at a low sun, as keyTop's colour is). Both on the rain deck (kRd: cover .6-.7 in (58-70 %), the storm's
+             weight out: below 58 % every K term weighs 0 and fair weather's stratocumulus sheets keep round 12's light; the storm its).
+             The limb factor is normalised at rl0 (sin 28 deg: the top of the 1920x1150 frame), so the band under the page's header
+             keeps its brightness and the far deck darkens; the lobe's share falls with the column's optical depth (rft) */
+          if (wL > 0. && Lk.y > 0.) {
+            float tDk = .11 * above * sig * mix(.7, 1.2, uWx2.w), kRd = smoothstep(.6, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w));
+            float dDk = (1. + kRd * ${LK("rlb", 2.5)} * max(rd.y, 0.)) / (1. + kRd * ${LK("rlb", 2.5)} * ${LK("rl0", .47)});
+            /* [A r13 fix] (the lobe's share by the deck's mean depth, rbm of the way from the column's own: the light that keeps its forward
+               lobe has spread kilometres through the deck, so a thick band on the sun's bearing dims the glow there by its own 1 / (1 + tau)
+               below but does not take the lobe away: in the fixed sky at 80 % (the sun 8 deg up, 20 right, behind a thick band) the
+               bearing was .16-.25 stops darker than 37 deg away, REVIEW-13 A3); the lobe a little narrower and stronger (rgf .55 -> .65,
+               rfw .35 -> .45: the brightening stays round the bearing, so less of it reaches the header's band than a wider one would) */
+            float tLb = mix(tDk, .11 * .75 * max(uWx0.w - uWx0.z, .2) * sig * .7, ${LK("rbm", 1)});
+            dDk *= 1. + kRd * ${LK("rfw", .45)} / (1. + tLb / ${LK("rft", 6)}) * (wxHG(cosT, ${LK("rgf", .65)}) * 12.566 - 1.);
+            /* (and a thick rain-bearing core holds more water per km than a thin part, not only more km: its light falls faster than the
+               slab's 1 / (1 + tau), rdg stops per .3 of the deck's own thickness (w.r over the deck's peak w.b) over .7 of it. Only the
+               cores darken: lifting the thin parts as well put brighter patches behind the page's header, D's legible.cjs on the 80 %
+               views' pace line 5.0 -> 4.65-4.9) */
+            dDk *= exp2(-${LK("rdg", .5)} * kRd * smoothstep(.5, .9, w.a) * max(w.r / max(w.b, .05) - .7, 0.) / .3);
+            amb += keyTop * wL * .9 / PI / (1. + tDk) * dDk;
+          }
           /* [round 3] THE BASE OF A RAIN DECK, LIT FROM THE STORM'S EDGE: the open sky's light that the rain carries in
              (atmUnder) reaches the base's lumps and the scud from the side, outward, nearly along the view: a short
              march toward it (3 taps, 0.12-1.1 km) finds how much of the base's own relief it crosses, and forward
@@ -1034,6 +1143,10 @@ WX.pass((function () {
             amb *= mix(1., M, min(max(wS, mwR), 1.) * zf);
             mK = mix(1., pow(M, ${LK("rkey", .5)}), min(mwR, 1.) * zf * (1. - stW));
           }
+          /* [K r13] THE SCUD IS DARKER THAN THE BASE ABOVE IT (ref/sky rd-vikingbay: its lowest rolls and shreds the darkest grey): hanging
+             100-300 m under the deck it sees the deck's dim base above it and the dark sea below, not the light the base's own top-lit
+             column diffuses; rsd darker from 120 m under the base (the rain deck only, as kRd) */
+          amb *= 1. - ${LK("rsd", .35)} * smoothstep(.6, .7, uWx0.x) * (1. - smoothstep(.3, .7, uWx2.w)) * (1. - smoothstep(-.12, -.04, cs.z)) * smoothstep(.3, .5, w.a);
           /* [round 6] AT A SUN UNDER ~2 DEG A CUMULUS' BASE IS IN ITS OWN SHADOW (REVIEW-5 #1, clip d, x02): the rounded underside
              and the wisps hanging from it caught the grazing light and lit the whole puff pink from below; toward the sun the
              lowest 5-45 % of its height takes the key light only at its top (the rims and the sunward sides keep theirs) */
@@ -1092,6 +1205,26 @@ WX.pass((function () {
          hazier and warmer than the near, as the photograph's. After sunset (the key under the horizon) aps as before: the dusk's slate) */
       #if !CLD_R8
       if (sunKey && Tc < .999) ap.rgb *= 1. - mix(${LK("aps", .95)}, ${LK("apu", .85)}, smoothstep(-.02, .005, Lk.y)) * cuMax * (1. - smoothstep(.02, .09, Lk.y)) * smoothstep(${LK("apc", -.2)}, .9, cosT) * (1. - Tc);
+      /* [A r13 fix] THE AIR JUST IN FRONT OF A CLOUD, PIXEL BY PIXEL, IN THE CLOUDS' SHADOW (REVIEW-13 A1: golden hour and the user's 16:30
+         tan stones, the shade hue 35 / .27, half of it the warm haze in front): the AP atlas lights its haze by the shadow map along
+         one ray a 62 px tile, so the air in front of a cloud's shaded face, which under a low sun lies in that cloud's own shadow for
+         kilometres, took the sunlit haze of the tile round it. Here the shadow map is read at three points of the last apn km before
+         the cloud, and the AP's in-scatter of that stretch (the atlas at dAvg less the atlas apn km nearer) loses apk of its share in
+         shadow (the atlas' own tile shadow is in that stretch already: apk under 1, as measured: at 2 the shade went black). Cumulus,
+         by a sun from 2-4 deg up (at sunset the bodies keep round 11 fix's .135-.150 of the sky, tuned with round 9's cut above; after
+         sunset the haze is the sky's light, not the sun's). The lab's 16:30 (RTX T4): bodies .77 -> .61 of the sky, lit / shade 2.01 ->
+         2.08 stops, p90 / p10 1.75 -> 2.16 (with the map's finer march, p.cld.shx=24: .51, 2.23, 2.34). The hue stays the haze's: the
+         rest of the warm veil is the sunlit marine air within ~4 km of the eye, not in any cloud's shadow */
+      float apK = ${LK("apk", .8)} * cuMax * smoothstep(${LK("apl", .035)}, ${LK("aph", .07)}, Lk.y);
+      if (sunKey && apK > 0. && Tc < .999) {
+        float sN = min(${LK("apn", 6)}, dAvg - .5);
+        if (sN > .2) {
+          vec4 apN = wxAerial(rd, dAvg - sN);
+          float sh = 0.;
+          for (int k = 0; k < 3; k++) { vec3 xp = ro + rd * (dAvg - sN * (float(k) + .5) / 3.); sh += wxCloudShadow(vec3(xp.x, length(xp) - R_G, xp.z) * 1e3); }
+          ap.rgb -= max(ap.rgb - apN.rgb, vec3(0.)) * apK * (1. - sh / 3.);
+        }
+      }
       #endif
       /*@lab*/ if (uDbg > 6.5 && uDbg < 7.5) ap = vec4(0., 0., 0., 1.);
       #if !CLD_R8
@@ -1100,6 +1233,18 @@ WX.pass((function () {
       /*@end*/
       /* in front of the cloud the sky's own in-scatter stays; the cloud hides what is behind it */
       vec3 Lout = Lc * ap.a + ap.rgb * (1. - Tc);
+      #if !CLD_R8
+      /* [A r13 fix] THE FAR CUMULUS FADE INTO THE AIR (REVIEW-13 A2: the horizon band as contrasty as round 12's, .51 -> .72 stops, the far
+         rows crisp heaps down to the horizon): past fh0 km the marine layer's haze, which the atlas spreads thin over its 64 km, takes
+         a cumulus toward the clear sky behind it, fhz of the way at fh1 km and beyond (lab noon 40 %: the horizon band's lit / shade
+         .71 -> .43 stops, the low band 1.56 -> 1.50, the near bands ~2 kept; the far bodies bluer, 213 / .13). Its light, not its
+         transmittance: the sky's own radiance takes the place of what it loses, so the cover (T < .5, rule 1) is the cloud's (a fade
+         of the opacity as well, as sky.js does for the altocumulus, took the 1-5 deg band's cover at 40 % from .62 to .47). By day, from
+         a sun 2-5 deg up (a1W's window): at sunset and dusk the far heaps stand dark against the glow, the user's 17:50 slate over the
+         peach band (faded, they vanished into it: the horizon band's bodies .03 -> .83 of the sky) */
+      float fhZ = ${LK("fhz", .6)} * cuMax * smoothstep(${LK("fh0", 10)}, ${LK("fh1", 35)}, dAvg) * smoothstep(.035, .09, uSun.y);
+      if (fhZ > 0.) Lout = mix(Lout, wxSky(rd) * (1. - Tc), fhZ);
+      #endif
       L += T * Lout; T *= Tc;
       oL = vec4(wxGuard(L), T);
       oZ = vec4(max(dAvg, .5), 0., 0., 1.);
@@ -1352,8 +1497,10 @@ WX.pass((function () {
                  rise rv in the layer's units: its radius in km x ckv), sunk so its equator lies under the body all round its rim (no step, no
                  wall in the map) and rising at most crs of its radius over the body; the old turret's height stays its ceiling. The caps join
                  the body and each other in a rounded crease (csk). With fw 0 (from cover .8) every term is the old one exactly */
+              /* [A r13 fix] (the dome's base held at 0 by max, not only by the select: REVIEW-12's note; a backend may evaluate both sides
+                 of the select, and pow of a negative base is NaN on ANGLE's Metal) */
               float cw = ${LK("cap", 1)} * fw;
-              float tp = d2 < 1. ? mix(mix(mix(.62, ${LK("mnd", .56)}, fw), ${LK("tmd", .45)}, bgW), ${LK("cbh", .5)}, cw) * pk * pow(1. - d2, mix(mix(pe, ${LK("tpe", .62)}, bgW), ${LK("cbp", .6)}, cw)) : 0.;
+              float tp = d2 < 1. ? mix(mix(mix(.62, ${LK("mnd", .56)}, fw), ${LK("tmd", .45)}, bgW), ${LK("cbh", .5)}, cw) * pk * pow(max(1. - d2, 0.), mix(mix(pe, ${LK("tpe", .62)}, bgW), ${LK("cbp", .6)}, cw)) : 0.;
               /* (past the mound a turret fades out over the warp's reach, so no turret's edge is a wall in the map; with fw 0 it is
                  cut at the mound's edge as before) */
               float ow = d2 < 1. ? 1. : 1. - smoothstep(0., 1., (d2 - 1.) / (.69 * fw + 1e-4));
@@ -1407,7 +1554,17 @@ WX.pass((function () {
              [round 4] .45-1 of the layer (was .1-1): a Cb is thick everywhere, and the thin places let so much sun through
              (9x the cores) that the deck read as a light grey sheet round one lens-shaped dark blot (REVIEW-3 #1, x17) */
           float stK = smoothstep(.6, .9, uType) * uPrecip;
-          float dk = deck * tDeck * mix(.3 + .7 * smoothstep(.28, .72, th), .45 + .55 * smoothstep(.3, .7, th), stK);
+          /* [K r13] A RAIN DECK IS THICK IN BANDS AND THIN BETWEEN THEM (the user's 80 %: a uniform grey ceiling; ref/sky rd-tralee1,
+             rd-hollicombes: dark rain-bearing masses kilometres across over lighter thin parts, a band of it tens of km off still
+             distinct near the horizon). Its thickness takes a ~21 km octave as well (3 per tile: the far deck's bands; the 9 and 3 km
+             ones round the eye) and a steeper ramp (rtc of the field's spread either side of its middle, round 12's .22), so the
+             thin parts thin out and the cores fill the layer. The rain deck only (cover .6-.72 in, the storm's own field kept) */
+          float rdk = smoothstep(.6, .72, cov) * (1. - stK);
+          float thR = mix(th, th * ${LK("rtw", .6)} + fbm2(uv + .61, 3.) * (1. - ${LK("rtw", .6)}), rdk), rtc = mix(.22, ${LK("rtc", .05)}, rdk);
+          /* (its thinnest parts at rfl of the layer, not .3: at .3 the far thin places, the cells' seams, glowed as white slivers; and a
+             heavier deck, from cover .87 to .95 (80-88 %), rfh more: a heavy rain deck has no thin white patches) */
+          float tf = mix(.3, ${LK("rfl", .45)} + ${LK("rfh", .2)} * smoothstep(.87, .95, cov), rdk);
+          float dk = deck * tDeck * mix(tf + (1. - tf) * smoothstep(.5 - rtc, .5 + rtc, thR), .45 + .55 * smoothstep(.3, .7, th), stK);
           /* [round 3] STRATOCUMULUS (about 50-80 %): the deck breaks into rounded masses ~2 km along the wind aloft and
              ~1.3 km across (rows on the lattice direction (3, -2), which lies along it), thick in their middles and thin
              or open between them, and thinner overall: from below, dark cores and light seams, as Sc shows. A rain deck
@@ -1681,10 +1838,24 @@ WX.pass((function () {
         }
         /* the clouds cross a 188 m texel in ~10 s: a quarter of the rows per world frame (all of them on a
            full update), and the mips (the mean) once the map is whole again */
+        /* [A r13 fix] THE MAP'S MARCH KEEPS ITS STEP UNDER A LOW SUN (REVIEW-13 A1: golden hour's tan stones, the warm haze in front of every
+           cloud half its light): under a sun 6-8 deg up a ray toward it crosses the layer over ~17 km, and 12 steps 1.4 km apart missed
+           most of the clouds between the low air and the sun: the map's near half (the air the eye looks through) read .48 lit at 16:30
+           where 24 steps find .38 and 48 .33, so the haze glowed with the low sun's light that the clouds take from it. Up to SHX (24)
+           steps, as many as keep them ~.3 / sin(elevation) / 12 of the slant (12 from ~17 deg up, 24 under ~8.6 deg), and back to 12 as
+           the sun sinks from 5 to 3 deg: the sunset's bodies, tuned on the 12-step map with round 9's cut of the haze in front (aps), keep
+           their .135-.150 of the sky (with 24 to the horizon s50's fell to .114). One step at a time, so no change of the map is seen;
+           over 13-24 steps a band of the map half as tall (8 bands, not 4): about the same texels x steps a world frame, the map whole
+           every 8 world frames (a cloud at 12 m/s moves 3 m of its 188 m texels meanwhile) */
+        const kd = F.sun.dir[1] > Math.sin(-6 * Math.PI / 180) ? F.sun.dir : F.moon.dir, kY = Math.max(kd[1], 0.035);
+        const kLo = Math.min(Math.max((kY - 0.052) / 0.035, 0), 1), need = Math.min(3.6 / kY, SHX);
+        let shN = Math.round(12 + Math.max(need - 12, 0) * kLo * kLo * (3 - 2 * kLo));
+        /*@lab*/ if (+LK("shn", 0) > 0) shN = +LK("shn", 0) | 0; /*@end*/
+        const nb = shN > 12 ? 8 : 4, rows = 256 / nb;
         const all = F.still || needFull || shQ < 0;
-        const q = all ? 0 : shQ;
+        const q = all ? 0 : shQ % nb;
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(0, all ? 0 : q * 64, 256, all ? 256 : 64);
+        gl.scissor(0, all ? 0 : q * rows, 256, all ? 256 : rows);
         let cs = CS; /*@lab*/ cs = [R.p("cld.turret"), R.p("cld.billow"), R.p("cld.ramp"), R.p("cld.shelf")]; /*@end*/
         /* [round 4] THE SHADOW MAP EASES IN TIME (REVIEW-3 clip f frame 117: both cliffs and the far glint went from sun to
            shade in one frame at 62 %): each refresh of a band moves it 30 % of the way to the newly traced shadow (a
@@ -1693,11 +1864,11 @@ WX.pass((function () {
            metres. Nothing accumulates: the map converges to the traced shadow; stills and full updates replace it */
         const ease = !all && shBlend;
         if (ease) { gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, 0.3); }
-        R.draw(P.shadow, V.shadow.fb, { uBase: V.base, uDetail: V.detail, uWeather: V.weather, uCurl: V.curl, uSlope: V.slope, uOct: 12, uCS: cs });
+        R.draw(P.shadow, V.shadow.fb, { uBase: V.base, uDetail: V.detail, uWeather: V.weather, uCurl: V.curl, uSlope: V.slope, uOct: shN, uCS: cs });
         if (ease) gl.disable(gl.BLEND);
         if (all) shBlend = true;
         gl.disable(gl.SCISSOR_TEST);
-        shQ = all ? 0 : (q + 1) & 3;
+        shQ = all ? 0 : (q + 1) % nb;
         if (all || shQ === 0) { gl.activeTexture(gl.TEXTURE31); gl.bindTexture(gl.TEXTURE_2D, V.shadow.tex); gl.generateMipmap(gl.TEXTURE_2D); }
       },
       clouds(R, F) {

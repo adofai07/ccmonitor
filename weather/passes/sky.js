@@ -14,6 +14,26 @@ WX.pass((function () {
   /* [round 5] the flash's relief: the mottle's strength in stops per unit of the base's mid octaves (lab: p.sky.rlv=) */
   let RLV = (.45).toFixed(3); /*@lab*/ { const q = new URLSearchParams(location.search).get("p.sky.rlv"); if (q) RLV = (+q).toFixed(3); } /*@end*/
   let ACB = (1).toFixed(3); /*@lab*/ { const q = new URLSearchParams(location.search).get("p.sky.acb"); if (q) ACB = (+q).toFixed(3); } /*@end*/
+  /* [r13 S] the near cumulus' crisp edges (cldSharp): the strength (lab p.sky.shk=, 0 = round 12's B-spline alone) and the
+     nearness, full to NEAR0 km (the transmittance-weighted depth), gone by NEAR1 km (p.sky.shn0=, p.sky.shn1=).
+     [r13 close] OFF (SHK 0; the lab can still turn it on): on the real page at the user's 12:00 the drifting field's edges measure
+     the same with it and without it (frame gradient 2.47 / 2.47 at 4 s), and where the field is still (the first second after load,
+     a converged buffer) it steepens the texels' own steps into a saw-tooth along the turrets (REVIEW-13b 4). Off, the edges are
+     round 12's and the sky.range pass is not drawn */
+  let SHK = (0).toFixed(3), NEAR0 = (5).toFixed(3), NEAR1 = (14).toFixed(3), SHX = 5;
+  /*@lab*/ { const Q = new URLSearchParams(location.search); const g = (k, d) => (Q.get(k) ? (+Q.get(k)).toFixed(3) : d);
+    SHK = g("p.sky.shk", SHK); NEAR0 = g("p.sky.shn0", NEAR0); NEAR1 = g("p.sky.shn1", NEAR1);
+    if (Q.get("p.sky.shx")) SHX = Math.max(1, Math.min(8, Q.get("p.sky.shx") | 0)); } /*@end*/
+  /* the steepness: across the level line the slope is SHX times the B-spline's (1 - (1 - |s|)^SHX), an integer power written as a
+     product (no pow) */
+  const shPow = (q) => Array(SHX).fill(q).join(" * ");
+  /* [r13 S] the altocumulus softened by distance (altocu): the strength (lab p.sky.acs=, 0 = round 12's).
+     [A r13 fix] 2.5, not 1.3 (REVIEW-13 A5: the altocumulus still the crisper layer behind the cumulus at T1): each cell fades in over
+     more of its radius, softer and paler (the user's 16:30 on the page, a clean patch of it: luma std .025 -> .021, mean gradient
+     -24 %); at 4 it was all but gone. Its haze with distance kept at round 13's (hz below: .45 at most) */
+  let ACS = (2.5).toFixed(3);
+  /*@lab*/ { const Q = new URLSearchParams(location.search); if (Q.get("p.sky.acs")) ACS = (+Q.get("p.sky.acs")).toFixed(3); } /*@end*/
+  let rangeT = null;
   /*@lab*/ WX.param("sky.sheet", 1, 0, 4, 0.05, "sky"); WX.param("sky.flDiff", 1, 0, 4, 0.05, "sky"); WX.param("sky.lump", 1, 0, 4, 0.05, "sky"); WX.param("sky.glow", 1, 0, 4, 0.05, "sky"); /*@end*/
   return {
     name: "sky",
@@ -24,6 +44,8 @@ WX.pass((function () {
       const field = !!WX.libs.cldfield;
       let cut = 0; /*@lab*/ cut = R.p("sky.cut") | 0; /*@end*/
       let cubic = 1; /*@lab*/ if (WX.labParam && "sky.cubic" in WX.labParam) cubic = WX.labParam["sky.cubic"] | 0; /*@end*/
+      const sharp = cubic > 0 && +SHK > 0;
+      rangeT = null; P.range = null;
       P.sky = R.program("sky.composite", { libs: ["atmo", "clouds", "night"].concat(field ? ["cldfield"] : []), fs: `
         #define CLD_FIELD ${field ? 1 : 0}
         #define SKY_NO_AC ${cut & 1}
@@ -31,6 +53,7 @@ WX.pass((function () {
         #define SKY_ONE_TAP ${(cut >> 2) & 1}
         #define SKY_CUBIC ${cubic ? 1 : 0}
         #define SKY_CUBIC_CHECK ${cubic === 2 ? 0 : 1}
+        #define SKY_SHARP ${sharp ? 1 : 0}
         vec3 skyNightIn(vec3 d, vec3 T) { return ${(WX.libs.night || "").indexOf("wxNightIn") >= 0 ? "wxNightIn(d, T)" : "vec3(0.)"}; }
         uniform sampler2D uCirrus; in vec2 vUV; out vec4 o;
         /* [round 4] the flash's tuning (1 = the design): x the far flash's sheet, y the deck's diffuse share, z the lit
@@ -168,7 +191,11 @@ WX.pass((function () {
           float r0 = R_G + wxEye * 1e-3, rc = R_G + 9.;
           float t = wxSphere(r0, d.y, rc).x;
           vec3 p = vec3(0., r0, 0.) + d * t;
-          vec2 uv = (p.xz - uDrift1.xy) / 30.;
+          /* [r13 S] the wind veers with height: the cirrus drift is read through the integer lattice map (2x + z, 2z - x), turned
+             26.6 deg clockwise from the wind aloft (70 deg left at the cumulus, 43 deg left here, nearer the fibres' 27) and sqrt(5)
+             longer (DRIFT_K.cirrus is 1.8 / sqrt(5)); a 420 km wrap of either component maps to multiples of 420 km: no seam */
+          vec2 dc = vec2(2. * uDrift1.x + uDrift1.y, 2. * uDrift1.y - uDrift1.x);
+          vec2 uv = (p.xz - dc) / 30.;
           vec2 warp = (textureLod(uCirrus, uv * .5 + .31, 0.).bg - .5) * .012;     // a gentle bend, not marble (alpha: the Ac cells)
           vec4 n = texture(uCirrus, uv + warp);
           /* patches of fibres over a thin veil; more of the sky as the cirrus thickens */
@@ -220,20 +247,29 @@ WX.pass((function () {
           /* [round 6] NOT AN EVEN FIELD (REVIEW-5 #1, h): the cells clump into groups with holes between them (a 5 km tile's
              mask, ~1-2 km), and in places they are half the size (a second read at twice the frequency, a 30 km tile's choice) */
           float sz = smoothstep(.35, .65, texture(uCirrus, uv * .5 + .77).g) * ${ACB} * smoothstep(.1, .25, d.y);   // (not toward the horizon: finer cells alias there, and the sea's mirror shows them)
+          /* [r13 S] SOFTER FOR ITS DISTANCE (the user's views, 2026-12-03: the cells' gaps drawn as 4-5 device px lines, crisper
+             than the cumulus 2-4 times nearer): the cells' edge ramp is lengthened on its inner side, more with the distance (t: ~10 km
+             at the top of the frame, 30 km at 10 deg), so each cell fades in over more of its radius: softer, smaller, fewer crisp
+             gaps. The ramp's start stays at thr, so no pixel the cells left empty is drawn (a symmetric widening, and a coarser mip
+             through a bias, cost the Intel T1 sky slot +.10 / +.21 ms at golden 45 %; this ~0) */
+          float far = smoothstep(8., 30., t), e1 = thr + .3 * (1. + ${ACS} * (.6 + .8 * far));
           float cl = mix(1., smoothstep(.22, .62, texture(uCirrus, uv * 3. + .41).g), ${ACB});
           float cA = mix(texture(uCirrus, uv).a, texture(uCirrus, uv * 2. + .19).a, sz);
-          float dens = patchy * cl * smoothstep(thr, thr + .3, cA);
+          float dens = patchy * cl * smoothstep(thr, e1, cA);
           if (dens <= 1e-3) return vec4(0., 0., 0., 1.);
           vec2 lk = uKey.xz / max(length(uKey.xz), 1e-3) * (.09 / 15.);
           float cB = mix(texture(uCirrus, uv + lk).a, texture(uCirrus, (uv + lk) * 2. + .19).a, sz);
-          float shade = exp(-2.2 * patchy * cl * smoothstep(thr, thr + .3, cB));
+          float shade = exp(-2.2 * patchy * cl * smoothstep(thr, e1, cB));
           float Tc = exp(-dens * 2.6);
           float cs = dot(d, uKey.xyz), ph = mix(wxHG(cs, .6), wxHG(cs, -.2), .4);
           vec3 amb = texelFetch(sAmbient, ivec2(2, 0), 0).rgb;
           vec3 lit = wxSunLight(p); if (uA1.w > .5) lit += wxMoonLight(p);
           vec3 L = (lit * ph * (.3 + .7 * shade) * 2.2 + amb * .8) * (1. - Tc);
           vec3 Tf = Tv / max(wxTransmittance(rc, dot(normalize(p), d)), vec3(1e-4));
-          return vec4(L * Tf, Tc);
+          /* [r13 S] and HAZIER: past ~12 km the layer gives way to the air in front of it (its light and its opacity faded together,
+             by 45 % at 45 km and beyond), where round 12 kept 65 % of the sky's in-scatter over it at any distance */
+          float hz = .45 * min(${ACS} / 1.3, 1.) * smoothstep(12., 45., t);
+          return vec4(L * Tf * (1. - hz), mix(Tc, 1., hz));
         }
         /* [r7] THE CLOUD BUFFER MAGNIFIED. At T0-T3 a cloud texel covers 2-3 render px, and on a scaled panel (the user's
            2560 px at 1.333, Intel T1) the compositor doubles that: bilinear drew 8-10 device px stair steps on the cloud
@@ -241,15 +277,43 @@ WX.pass((function () {
            weighed in by the magnification, so T4 (a texel a pixel) is drawn exactly as before. Intel T1 at 1280x820, golden
            45 %: the sky slot +.1-.3 ms (the iGPU's clock made single runs differ by more); lab knob p.sky.cubic=0 (off),
            =2 (without the 4 x 4 sky check). */
-        vec4 cldCubic(vec2 uv) {
+        vec4 skyCubic(sampler2D s, vec2 uv) {
           vec2 st = uv * uCloudRes.xy - .5, i = floor(st), f = st - i, f2 = f * f, f3 = f2 * f;
           vec2 w0 = (1. - 3. * f + 3. * f2 - f3) / 6., w1 = (4. - 6. * f2 + 3. * f3) / 6.,
                w2 = (1. + 3. * f + 3. * f2 - 3. * f3) / 6., w3 = f3 / 6.;
           vec2 g0 = w0 + w1, g1 = w2 + w3;
           vec2 p0 = (i - .5 + w1 / g0) * uCloudRes.zw, p1 = (i + 1.5 + w3 / g1) * uCloudRes.zw;
-          return g0.y * (g0.x * texture(sCloud, p0) + g1.x * texture(sCloud, vec2(p1.x, p0.y))) +
-                 g1.y * (g0.x * texture(sCloud, vec2(p0.x, p1.y)) + g1.x * texture(sCloud, p1));
+          return g0.y * (g0.x * texture(s, p0) + g1.x * texture(s, vec2(p1.x, p0.y))) +
+                 g1.y * (g0.x * texture(s, vec2(p0.x, p1.y)) + g1.x * texture(s, p1));
         }
+        vec4 cldCubic(vec2 uv) { return skyCubic(sCloud, uv); }
+      #if SKY_SHARP
+        /* [r13 S] THE NEAR CUMULUS' GROWING EDGES DRAWN CRISP (the user, 2026-12-03: the clouds lack depth; at Intel T1 the
+           near cumulus' tops were drawn ~10 device px soft, through 5 px cloud texels and the B-spline, softer than the
+           altocumulus 3x as far behind them). The B-spline's transmittance is a smooth field, so its level lines are smooth
+           curves with no trace of the texel grid; across them the transmittance is made steeper, inside the range its 3 x 3
+           texels span (sky.range, itself drawn through the B-spline, so nothing jumps at a texel's border): the edge keeps
+           its place and its curve, ~40 % as wide (10-90 % 1.9 -> .6-.85 texel at SHX 5), never past the range (no
+           ringing, no halo), and the in-scatter follows the opacity (rgb scaled by (1 - T') / (1 - T)). Weighed per texel in
+           sky.range: the tops and the side toward the key light (the bases and the lee sides keep their frayed softness),
+           the near clouds (gone by ${NEAR1} km: the far ones keep the haze's softness), real edges (a range over .15),
+           fair weather (gone by cover .79: the decks are another program's) */
+        uniform sampler2D uRange;
+        vec4 cldSharp(vec4 c, vec2 cuv, float cs) {
+          /* only where the transmittance is between its ends (most of the sky is clear or inside a cloud: no fetch there); the
+             weight fades out before those ends, so the skip draws no line */
+          /* (T0-T1 only: their 2.5-3 render px a texel, the user's Intel; T2-T3 draw 2, T4 1, and keep round 12's reconstruction) */
+          float fw = cs * smoothstep(2.1, 2.4, uRes.x * uCloudRes.z) * (1. - smoothstep(.62, .79, uWx0.x));
+          if (fw <= 0. || c.a < 5e-4 || c.a > .9995 || texture(uRange, cuv).b < .004) return c;
+          vec4 rg = skyCubic(uRange, cuv);
+          float r = rg.y - rg.x, w = min(rg.z * fw * ${SHK}, 1.) * smoothstep(5e-4, .006, c.a) * smoothstep(.9995, .994, c.a);
+          if (w < 1e-3 || r < .05) return c;
+          float s = clamp((2. * c.a - rg.x - rg.y) / r, -1., 1.), q = max(1. - abs(s), 0.);
+          float Tn = clamp(mix(c.a, .5 * (rg.x + rg.y) + .5 * r * sign(s) * (1. - ${shPow("q")}), w), 0., 1.);
+          c.rgb *= min((1. - Tn) / max(1. - c.a, 1e-3), 4.);
+          return vec4(c.rgb, Tn);
+        }
+      #endif
         /* the 4 x 4 texels the B-spline reads hold sky rays only (none ended on the sea or the cove): near the cove the
            depth-aware bilinear stays, so no surface texel bleeds into the sky round its outline */
         bool cldAllSky(vec2 uv) {
@@ -275,12 +339,15 @@ WX.pass((function () {
           vec4 c;
           /* by the render px per cloud texel; off under a closed raining deck (uA1.z), which has no cumulus edges to step
              and is where Intel T1's storm budget is tight: there the branch is skipped and costs nothing */
-          float cw = SKY_CUBIC == 1 ? smoothstep(1.4, 2.2, uRes.x * uCloudRes.z) * (1. - uA1.z) : 0.;
-          if (d.y > .15 || SKY_ONE_TAP == 1) { c = texture(sCloud, cuv); if (cw > 0.) c = mix(c, cldCubic(cuv), cw); }
+          float cw = SKY_CUBIC == 1 ? smoothstep(1.4, 2.2, uRes.x * uCloudRes.z) * (1. - uA1.z) : 0., cs = 0.;
+          if (d.y > .15 || SKY_ONE_TAP == 1) { c = texture(sCloud, cuv); if (cw > 0.) { c = mix(c, cldCubic(cuv), cw); cs = cw; } }
           else {
             float ws; c = cldTaps(cuv, 0., ws); c = ws > 1e-3 ? c / ws : vec4(0., 0., 0., 1.);
-            if (cw > 0. && ws > .999 && (SKY_CUBIC_CHECK == 0 || cldAllSky(cuv))) c = mix(c, cldCubic(cuv), cw);
+            if (cw > 0. && ws > .999 && (SKY_CUBIC_CHECK == 0 || cldAllSky(cuv))) { c = mix(c, cldCubic(cuv), cw); cs = cw; }
           }
+        #if SKY_SHARP
+          c = cldSharp(c, cuv, cs);
+        #endif
           vec3 L = c.rgb;
           /* what lies behind the clouds: skipped where they hide it (most of an overcast frame) */
           if (c.a > 1e-3) {
@@ -331,18 +398,59 @@ WX.pass((function () {
           vec3 c = tapNoSun(vUV + vec2(-t.x, -t.y)) + tapNoSun(vUV + vec2(t.x, -t.y)) + tapNoSun(vUV + vec2(-t.x, t.y)) + tapNoSun(vUV + vec2(t.x, t.y));
           o = vec4(wxGuard(c * .25), 1.);
         }` });
-      /*@lab*/ yield* (R.priv.skyWaitMark || function* (w, ps) { yield* R.wait(...Object.values(ps)); })("sky", { composite: P.sky, refl: P.down }); /*@end*/
+      /* [r13 S] sky.range, at the cloud buffer's size, before the composite: per texel the range of the transmittance over its
+         3 x 3 (r min, g max) and where cldSharp may steepen it (b): the edge's normal (a Sobel of T, toward the clear side)
+         facing up (a top) or toward the key light (the side it lights: the ray 4 texels along the normal turns toward it),
+         the texel's cloud near (CLOUDZ r, the transmittance-weighted depth: full to NEAR0, none past NEAR1 km), a range
+         over .15 whose clear end is open sky (hi over .8-.97: a silhouette; a thin hole inside a cloud kept soft, or it drew a
+         crisp dark speck); 0 on the surface kind (the medium in front of the cove). 160k texels at Intel T1, ten fetches each */
+      if (sharp) P.range = R.program("sky.range", { fs: `
+        out vec4 o;
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy), mx = ivec2(uCloudRes.xy) - 1;
+          vec2 zk = texelFetch(sCloudZ, p, 0).rg;
+          if (zk.g > .5 || zk.r > ${NEAR1}) { o = vec4(0., 1., 0., 1.); return; }     // the surface kind, or far: no weight, no fetches
+          float a[9];
+          for (int k = 0; k < 9; k++) a[k] = texelFetch(sCloud, clamp(p + ivec2(k % 3 - 1, k / 3 - 1), ivec2(0), mx), 0).a;
+          float lo = a[0], hi = a[0];
+          for (int k = 1; k < 9; k++) { lo = min(lo, a[k]); hi = max(hi, a[k]); }
+          vec2 g = vec2(a[2] + 2. * a[5] + a[8] - a[0] - 2. * a[3] - a[6], a[6] + 2. * a[7] + a[8] - a[0] - 2. * a[1] - a[2]) * .125;
+          float gl2 = dot(g, g), w = 0.;
+          if (hi - lo > .05 && gl2 > 1e-8) {
+            vec2 n = g * inversesqrt(gl2), uv = (vec2(p) + .5) * uCloudRes.zw;
+            vec3 rd = wxRay0(uv), dd = wxRay0(uv + n * 4. * uCloudRes.zw) - rd, K = uKey.xyz, tk = K - rd * dot(rd, K);
+            float lk = length(tk), ld = length(dd);
+            float wKey = lk > 1e-4 && ld > 1e-7 ? smoothstep(.15, .75, dot(dd / ld, tk / lk)) * smoothstep(-.03, .04, K.y) : 0.;
+            w = max(smoothstep(-.15, .6, n.y), wKey) * (1. - smoothstep(${NEAR0}, ${NEAR1}, zk.r)) * smoothstep(.15, .5, hi - lo) * smoothstep(.8, .97, hi);
+          }
+          o = vec4(lo, hi, w, 1.);
+        }` });
+      /*@lab*/ yield* (R.priv.skyWaitMark || function* (w, ps) { yield* R.wait(...Object.values(ps)); })("sky", P.range ? { composite: P.sky, refl: P.down, range: P.range } : { composite: P.sky, refl: P.down }); /*@end*/
       yield* R.wait(P.sky, P.down);
+      if (P.range) yield* R.wait(P.range);
       dummy = R.gpu.tex2D(1, 1, "rgba8", { filter: "nearest" });
     },
+    /* [r13 S] sky.range's target, the cloud buffer's size (RGBA8, linear: the composite reads it through the B-spline) */
+    resize(R) {
+      if (!P.range) return;
+      const gl = R.gl, [w, h] = R.size.cloud;
+      if (rangeT) { gl.deleteTexture(rangeT.tex.tex); gl.deleteFramebuffer(rangeT.fb.fb); }
+      const t = R.gpu.tex2D(w, h, "rgba8");     // (8 bits: the remap's s moves < .01 for a range over .15)
+      rangeT = { tex: t, fb: R.gpu.fbo([t]) };
+      /*@lab*/ R.debugTex("sky.range", t, "raw"); /*@end*/
+    },
     slots: {
-      sky(R) {
+      sky(R, F) {
         const gl = R.gl;
+        /* (not under the decks and the storm, cover >= .79, nor at T2-T4 (2.1 render px a texel or fewer), where cldSharp weighs
+           nothing) */
+        if (P.range && rangeT && !(F && F.W && F.W.cov >= 0.79) && R.size.S[0] / R.size.cloud[0] > 2.1) R.draw(P.range, rangeT.fb, null);
         R.bind("scene");
         gl.clear(gl.DEPTH_BUFFER_BIT);
         const fv = R.priv.skyField;
         let flk = FLK; /*@lab*/ flk = [R.p("sky.sheet"), R.p("sky.flDiff"), R.p("sky.lump"), R.p("sky.glow")]; /*@end*/
-        R.draw(P.sky, "scene", { uCirrus: R.priv.skyCirrus || dummy, uBase: fv ? fv.base : null, uWeather: fv ? fv.weather : null, uCS: [1, 1, 1, 1], uFlK: flk });
+        R.draw(P.sky, "scene", { uCirrus: R.priv.skyCirrus || dummy, uBase: fv ? fv.base : null, uWeather: fv ? fv.weather : null, uCS: [1, 1, 1, 1], uFlK: flk,
+                                 uRange: rangeT ? rangeT.tex : dummy });
         /*@lab*/ if (!(R.p("sky.cut") & 8)) /*@end*/ R.draw(P.down, "refl");
         gl.activeTexture(gl.TEXTURE31);
         gl.bindTexture(gl.TEXTURE_2D, R.tex.REFL.tex);
