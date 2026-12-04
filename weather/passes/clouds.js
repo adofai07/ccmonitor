@@ -52,6 +52,14 @@
        given a direction (the overcast's limb darkening, a broad forward lobe round the sun's bearing, the thick cores darker);
        ragged dark scud under it (its own 70 m ramp, half as many again, 1.5x the weather's drift); the rain under the cores lit by
        them; the cone skipped from an optical depth of 120 under it. atmo.js: the far air under the deck lit toward the sun.
+   [C r15: the shape against 122 photographs of fair-weather cumulus (the user: "their shape looks too unrealistic"); fair weather only]
+     - the photographs' cumulus are 2.35 times as wide as tall on the screen (median of 582 clouds; 2.0-2.7 at every elevation),
+       round 13's 1.57: tall puffballs and teardrops over the near sky, popcorn rows low down. The weather map's columns were flat
+       (4-7 : 1); the render's heights came from the turret lumps and the outward billow margin, which do not shrink with a
+       small cloud, and their stretch lay along the view, so the depth stood on the screen as height. Now: the stretch along the
+       clouds' drift (across the view) at 1.5-2.3 : 1 and the streets with it; the heights x .71 (hsc); the lumps on a cumulus'
+       top faces x .6 (tcu, by its slope) and the billows' margin 30 m (bfl); past 16-32 km the tops raised x 1.3 (was 2.2) and their lumps .1 of the
+       peak: the far rows flat. The decks, the storm and trace8 as before.
    [A r13 fix: REVIEW-13 A1-A3, A8]
      - the air just in front of a cumulus, per pixel, in the clouds' shadow (the shadow map at three points of its last 6 km, by a sun
        from 2-4 deg up): the backlit bodies at golden hour darker under their lit rims; the far cumulus fade toward the clear sky
@@ -276,7 +284,14 @@ WX.pass((function () {
       vec2 uvW = cldWxUV(xz - uAloft.xy * max(z0, 0.) * .3);
       vec4 w = textureLod(uWeather, uvW, 3. * farD);
       #endif
-      if (farD > 0.) { w.r = min(w.r * mix(1., 2.2, farM), 1.); w.b = max(w.b, w.r); }
+      /* [C r15] (in fair weather the far tops raised x ftr, not 2.2: the far rows were heaps twice a near cloud's height, stacked toward
+         the horizon; the photographs' far cumulus are flat rows. fwF 0 from cover .8: the decks and the storm as before) */
+      #if CLD_R8
+      const float fwF = 0.;
+      #else
+      float fwF = 1. - smoothstep(.62, .8, uWx0.x);
+      #endif
+      if (farD > 0.) { w.r = min(w.r * mix(1., mix(2.2, ${LK("ftr", 1.3)}, fwF), farM), 1.); w.b = max(w.b, w.r); }
       s.w = w;
       /* the far field thins (100-200 km), less as the sky fills: each cloud's footprint shrinks round its
          middle at the same height (lowering the tops made thin flat pancakes) */
@@ -383,12 +398,15 @@ WX.pass((function () {
          the base, whose wisps hang into the base's own ramp), which cldFull takes back before it adds them: the billows' crowns stand up to
          bfl out of the surface, their creases sink as before. On the upper half of the nearest clouds only (the crowns; within ~6 km at T1,
          none from ~12): the margin costs march steps */
-      float bgr = ${LK("bfl", .06)} * cldCu(w) * smoothstep(.2, .5, cldHc) * (1. - smoothstep(${LK("bfn", -3)}, ${LK("bff", -2)}, lod));
+      float bgr = ${LK("bfl", .03)} * cldCu(w) * smoothstep(.2, .5, cldHc) * (1. - smoothstep(${LK("bfn", -3)}, ${LK("bff", -2)}, lod));
       cldBgr = bgr;
       /* [A r11 fix] (a cumulus' base is one level but not a cut plane: its distance below the base at bsc, not 3, so its inverted billows
          hang as wisps a few tens of metres and its edge is soft) */
       float cuR = cldCu(w);
-      float f = min((top - z) * gS + bgr + lump * (ampT * (1. + ${LK("lwl", 1)} * (1. - gS)) + farD * .25 * pk), (z - bot) * mix(3., ${LK("bsc", 2)}, cuR) + .03 + mix(lump, lumpB, w.a) * mix(ampB, ${LK("bun", .15)} * min(1., top * 2.), cuR));
+      /* [C r15] (a cumulus' lumps on its top faces x tcu, by the face's slope (gS 1 on a top, ~.1 on a wall): at round 13's they lifted a
+         small cloud to two or three times its column's height, a puffball; on the walls they stay whole, the lobes down the sides
+         (at tcu on the walls too the walls stood smooth and straight, a block's)) */
+      float f = min((top - z) * gS + bgr + lump * (ampT * mix(1., ${LK("tcu", .6)}, cuR * gS * gS) * (1. + ${LK("lwl", 1)} * (1. - gS)) + farD * mix(.25, ${LK("fln", .1)}, fwF) * pk), (z - bot) * mix(3., ${LK("bsc", 2)}, cuR) + .03 + mix(lump, lumpB, w.a) * mix(ampB, ${LK("bun", .15)} * min(1., top * 2.), cuR));
       #endif
       /* scud (pannus): ragged shreds 100-300 m under a wet deck, carried by the whole wind aloft (a fifth faster
          than the deck's own lumps, which ride the shape layer), so they race under it; the base's inverted
@@ -1325,7 +1343,7 @@ WX.pass((function () {
         }` });
       /* the weather map (round 2): per column the cloud's top over the flat base, from cumulus cells and a deck */
       P.weather = R.program("clouds.weather", { fs: NOISE + `
-        uniform float uCov, uType, uPrecip, uThick; uniform vec2 uAxis; out vec4 o;
+        uniform float uCov, uType, uPrecip, uThick; uniform vec2 uAxis, uAxisF; out vec4 o;
         float pn2(vec2 p, float f) { return cldPerlin(vec3(p * f, .5), f) * .5 + .5; }
         /* [round 5] a smooth minimum of the distances (K ${LK("scK", 7)}): the plain F1 folds into a V along every border between
            two cells, so a deck's seams were creases of thin cloud that a sun behind it lit as bright veins (REVIEW-4 #3); the
@@ -1360,7 +1378,9 @@ WX.pass((function () {
              than chance would; a finer noise leaves some cells empty and fills their neighbours, so the clouds come in twos and threes */
           g = g * (1. - .4 * ${LK("clp", 1)}) + .4 * ${LK("clp", 1)} * wmVn(cen * 32. + 9.1, 32.);
           float ph = (wmVn(cen * 3. + 1.3, 3.) - .5) * 9.;
-          float st = .5 + .5 * cos(6.2831853 * dot(cen, vec2(8., 12.)) + ph);
+          /* [C r15] (the streets along the clouds' drift, as the stretch: the lattice direction (-2, 14) lies across it within 1.5 deg, 4.4 km
+             apart; was (8, 12), across round 12's wind) */
+          float st = .5 + .5 * cos(6.2831853 * dot(cen, vec2(${LK("stx", -2)}, ${LK("stz", 14)})) + ph);
           float sw = smoothstep(.3, .7, wmVn(cen * 2. + 7.1, 2.)) * ${LK("str", .4)};
           /* [A r10c] (the threshold .44-.62, was .42-.6: the lanes a little wider, the day cover back toward round 9's at the same reading,
              the groups kept; REVIEW-10b: 28-39 % more cloud by day than round 9)
@@ -1405,6 +1425,10 @@ WX.pass((function () {
           /* [r9f] the clouds' new shapes and organisation (below) are fair weather's, as cldCu's light is: whole under cover .62 (~61 %),
              gone by .8 (~75 %), so from there the map's cumulus are round 9's and the decks and the storm keep their look */
           float fw = 1. - smoothstep(.62, .8, cov);
+          /* [C r15] A FAIR CUMULUS IS STRETCHED ALONG THE CLOUDS' DRIFT (uAxisF, from 70 deg left: across the view), not along round 12's
+             wind aloft (uAxis, 30 deg left: nearly along the view, so a stretched cloud's depth stood on the screen as height: the
+             teardrops overhead). The decks' cumulus (fw 0) keep uAxis */
+          vec2 axS = fw > 0. ? normalize(mix(uAxis, uAxisF, fw)) : uAxis;
           /* [r9f] the organisation (wmOrg) leaves clouds out of the lanes, and the share's lift puts them in the groups (the same cover
              in all); both fade as the deck closes over them (the lanes fill as the lift goes: the cover keeps rising, cloudfrac.js) */
           float orgW = ${LK("org", 1)} * fw;
@@ -1449,7 +1473,15 @@ WX.pass((function () {
               vec3 a = wxHash33(vec3(cm, 7. + float(L) * 13.)), b = wxHash33(vec3(cm, 61. + float(L) * 13.));
               vec2 cc = c + .12 + .76 * a.xy, dv = g - cc;
               /* [r9f] fewer, smaller big ones (a median radius of 1.15 km, was 1.46: the giant ovals overhead) */
-              float r1 = (L == 0 ? mix(.28, ${LK("l0r", .22)}, fw) : .28) * exp(.85 * (b.x + b.y - 1.)), asp = 1.1 + .5 * b.z;
+              /* [C r15] (a fair cumulus 1.5-2.3 : 1 along the drift, was 1.1-1.6: the photographs' cumulus rows. ITS REACH HELD INSIDE THE
+                 3 x 3 CELLS READ: a cloud is drawn only by the texels of its own cell and the eight round it, so one reaching further was
+                 cut along a cell border, a straight vertical wall at its end (round 13's biggest 1.3 km-cell clouds reached 1.3 cells at
+                 1.6 : 1; a stretch of 2.3 : 1 takes the big ones there too). Its radius held to .70 (.66 on the small generations, whose
+                 warp is larger) over sqrt(asp) cells: with the widening's cap and the warp the reach along the stretch stays under 1.1
+                 cells, inside the 1.12 the nearest window edge allows) */
+              float asp = mix(1.1, ${LK("asa", 1.5)}, fw) + mix(.5, ${LK("asb", .8)}, fw) * b.z;
+              float r1 = (L == 0 ? mix(.28, ${LK("l0r", .22)}, fw) : .28) * exp(.85 * (b.x + b.y - 1.));
+              r1 = mix(r1, min(r1, (L <= 1 ? .70 : .66) / sqrt(asp)), fw);
               /* [A r10c fix] ONLY THE BIG GENERATION WIDENS IN A GROUP (REVIEW-10c A1: a group seen end-on toward a low sun still stood over
                  three stacked shelves at viewing size): the 2.6 km cells' clouds, widened 1.45x in a group's core, merged side by side into
                  rows a few km apart along the view, and each row seen from below past the nearer one's base was a plate, its own flat base
@@ -1467,12 +1499,14 @@ WX.pass((function () {
               float r1w = min(r1 * (1. + bkRg * og0), rCap);
               float rC = r1w * mix(.35, 1., grow);    // radius in cells
               /* into the cloud's own frame: along the wind stretched, across it narrowed, in radii */
-              vec2 e = vec2(dot(dv, uAxis) / sqrt(asp), dot(dv, vec2(-uAxis.y, uAxis.x)) * sqrt(asp)) / rC + wv;
+              vec2 e = vec2(dot(dv, axS) / sqrt(asp), dot(dv, vec2(-axS.y, axS.x)) * sqrt(asp)) / rC + wv;
               float d2 = dot(e, e);
               float rK = mix(r1, r1w, ${LK("bkh", .6)}) * mix(.35, 1., grow) * cell;
               /* (and its turrets keep more of their own size: a widened cloud with widened turrets was a smooth loaf, r10f b1 s35) */
               float tW = pow(r1 / r1w, ${LK("tws", .4)});
-              float pk = min(rK * pow(rK / ${LK("asn", .23)}, ${LK("asx", .44)} * fw) * tall * (.6 + .8 * fract(a.z * 7.31 + b.x * 3.17)) / uThick, 1.) * wxSat(grow * 3.);
+              float pk = min(rK * pow(rK / ${LK("asn", .23)}, ${LK("asx", .44)} * fw) * mix(1., ${LK("hsc", .71)}, fw) * tall * (.6 + .8 * fract(a.z * 7.31 + b.x * 3.17)) / uThick, 1.) * wxSat(grow * 3.);
+              /* [C r15] (x hsc in fair weather: a cumulus' height for its width x .71, as asn .5 would make it; the photographs' cumulus 2.35 : 1 on
+                 the screen against round 13's 1.57) */
               /* [r10f] a group's clouds are tallest in its core and flatter toward its edges and in the lanes (humilis there, towers in the
                  middle: a cluster's dome, not a field of equal heaps) */
               pk *= mix(1., ${LK("hlo", .5)} + (1. - ${LK("hlo", .5)}) * og0, pkW);
@@ -1825,11 +1859,14 @@ WX.pass((function () {
           /* the cumulus stretch along the mean wind aloft (from 30 deg left of the view: travel (.5, -.87)),
              turned into the weather map's rotated tile (x 26.6 deg) */
           const ax = [2 * 0.5 - (-0.866), 0.5 + 2 * (-0.866)], al = Math.hypot(ax[0], ax[1]);
+          /* [C r15] the fair cumulus' stretch: along the clouds' mean drift (WX.windAt's aloft.dir, from 70 deg left; lab p.cld.sax) */
+          const sA = +LK("sax", 70) * Math.PI / 180, tv = [Math.sin(sA), -Math.cos(sA)];
+          const axF = [2 * tv[0] - tv[1], tv[0] + 2 * tv[1]], alF = Math.hypot(axF[0], axF[1]);
           gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, 512, all ? 512 : 128);
           const mixIn = wx.blend && !all;
           if (mixIn) { gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, 0.5); }
           R.draw(P.weather, V.weather.fb, { uCov: wx.cov, uType: wx.type, uPrecip: wx.precip, uThick: Math.max(W.top - W.base, 0.2),
-            uAxis: [ax[0] / al, ax[1] / al], uOne: 1, uOct: 8 });
+            uAxis: [ax[0] / al, ax[1] / al], uAxisF: [axF[0] / alF, axF[1] / alF], uOne: 1, uOct: 8 });
           if (mixIn) gl.disable(gl.BLEND);
           gl.disable(gl.SCISSOR_TEST);
           R.draw(P.slope, V.slope.fb, { uW: V.weather });

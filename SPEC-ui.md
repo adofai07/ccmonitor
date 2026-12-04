@@ -530,9 +530,10 @@ a lull follows, where a strong wind still breaks whitecaps on the smaller waves;
 buoy ride them. The sets keep the sea's height on average, so the cap is as rough as before and a
 low reading as calm. The cloud, the rain and the lightning keep the onsets the table gives them.
 
-The hour never changes the weather, only its light. The cumulus are of many sizes: rounded bodies
-heaped with rounded turrets, frayed and softer low on their sides, which curve in to flat bases. A
-few stand apart in a light sky; as the cloud builds they gather into groups with clear sky between
+The hour never changes the weather, only its light. The cumulus are of many sizes and wider than
+they are tall: bodies drawn out along the wind, heaped with rounded turrets, frayed and softer low
+on their sides, which curve in to flat bases, and toward the horizon they stand in flat rows. A few
+stand apart in a light sky; as the cloud builds they gather into groups with clear sky between
 them, in which the big neighbours merge into banks of heads rising from one level base, tallest in
 the middle, the smaller clouds round them. They are lit face by face, as real ones are: by day
 their sunlit crowns stand white and crisp, brighter than the sky round them, and each turret shades
