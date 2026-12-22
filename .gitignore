@@ -4,3 +4,4 @@ node_modules/
 art/*.png
 art/*.json
 art/sprites.js
+MADEV_ASK-*.md
