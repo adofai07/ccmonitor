@@ -323,7 +323,6 @@ async fn execute_ccusage(inner: &BridgeInner, mut cancel_rx: watch::Receiver<boo
                 }
             }
             Ok(Ok(None)) => {
-                // Kill immediately once stdout exceeds 32 MiB rather than buffering further.
                 terminate_child(&mut child, pid).await;
                 WaitExit::Completed(Ok(Ok(None)), Ok(default_exit_status()))
             }
@@ -506,7 +505,7 @@ fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
 }
 
 fn summarize(json: &serde_json::Value, now_ms: i64) -> CostPayload {
-    // ccusage emits local YYYY-MM-DD dates; compare in local time over the trailing 7 days.
+    // ccusage groups daily rows by local YYYY-MM-DD, not UTC.
     let since = local_date(now_ms - (WINDOW_DAYS - 1) * 86_400_000);
     let mut by_model: Vec<(String, f64)> = Vec::new();
     let mut total = 0.0;

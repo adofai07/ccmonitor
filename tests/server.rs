@@ -687,7 +687,6 @@ async fn server_serves_cove_manifest_types_caching_degrades_on_bad_manifest_and_
 
     handle.shutdown().await;
 
-    // Missing / malformed / array manifest in Disk mode -> WEATHER_EMPTY without embedded fallback, plus nlink == 1 -> 403.
     for variant in [None, Some(r#"{"v":1,"files":"#), Some(r#"{"v":1,"files":[]}"#)] {
         let dir = tempfile::tempdir().unwrap();
         let disk_pub = dir.path().join("public");
@@ -803,7 +802,6 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
     assert!(handle.following_active);
     let port = handle.addr.port();
 
-    // Open an SSE client and check new.webp is initially 404 (not in manifest).
     let mut sse_sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .unwrap();
@@ -896,7 +894,6 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
         404
     );
 
-    // Binding the same port twice fails cleanly with EADDRINUSE message.
     let dup = serve(
         ServerConfig {
             env: sandbox_env(tmp.path()),

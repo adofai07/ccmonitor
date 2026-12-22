@@ -1,5 +1,3 @@
-// The Weather theme's cove: the files in public/weather/ are exactly what its manifest lists, each as
-// listed, within the size budget, valid glTF 2.0, documented in README.md, and free of local paths.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -68,7 +66,6 @@ test('the notes beside the files describe the set that ships: each model\'s leve
     assert.equal(cells[5], m.lods.map((l) => l.lod).join(', '), `${m.id}: the levels shipped`);
     assert.equal(cells[6], m.tex.set, `${m.id}: the texture set`);
   }
-  // and no row for a model that no longer ships
   const rows = [...notes.matchAll(/^\| \[[^\]]+\]\([^)]+\) \| `([a-z0-9_]+)\/` \| [a-z]+ \|/gm)].map((m) => m[1]);
   assert.deepEqual(rows.sort(), manifest.models.map((m) => m.id).sort());
   const glb = listed.filter(([n]) => n.endsWith('.glb')).length, total = listed.reduce((s, [, f]) => s + f.bytes, 0);

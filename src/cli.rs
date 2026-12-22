@@ -61,7 +61,7 @@ pub fn run(env: Env, args: Vec<String>) -> i32 {
     let command = args.first().map(String::as_str).unwrap_or("--help");
     let sub = args.get(1).map(String::as_str);
 
-    // Sync fast-path: Help and statusline hooks never pay the cost of building a Tokio runtime.
+    // Statusline hooks run on every Claude reply; return before building Tokio.
     match command {
         "--help" | "-h" | "help" => {
             let mut out = io::stdout().lock();
@@ -189,7 +189,6 @@ async fn cmd_watch(env: &Env) -> i32 {
 }
 
 async fn stream_from_loopback(url: &str) -> bool {
-    // Bypass HTTP_PROXY/ALL_PROXY on loopback so corporate proxy vars never intercept local SSE.
     let Ok(client) = reqwest::Client::builder()
         .no_proxy()
         .connect_timeout(Duration::from_secs(2))

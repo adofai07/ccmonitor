@@ -147,47 +147,11 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
         .join("ccusageviz/statusline-installed.json")
         .is_file());
 
-    let now_ms = Utc::now().timestamp_millis();
-    let future_reset_sec = (now_ms / 1_000) + 3 * 86_400;
-    let expires_iso = format_iso_ms(now_ms + 290_000);
-
-    for req_count in [1u64, 2u64] {
-        let payload = serde_json::json!({
-            "version": "2.1.260",
-            "session_id": "sess-abc",
-            "model": { "display_name": "Opus 4.7" },
-            "prompt_cache": {
-                "requests": req_count,
-                "ttl_ms": 300_000,
-                "expires_at": expires_iso
-            },
-            "rate_limits": {
-                "seven_day": {
-                    "used_percentage": 37.0,
-                    "resets_at": future_reset_sec
-                }
-            }
-        });
-        let mut hook = Command::new(ccquota_bin());
-        configure_cmd(&mut hook, &env);
-        hook.arg("statusline")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
-        let mut child = hook.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(serde_json::to_string(&payload).unwrap().as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.code(), Some(0));
-        let line = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            line.contains("Opus 4.7 · week 37% · ") && line.contains(" left"),
-            "unexpected statusline stdout: {line}"
-        );
-    }
+    let line = seed_statusline_report(&env, "sess-abc", "Opus 4.7", 37.0);
+    assert!(
+        line.contains("Opus 4.7 · week 37% · ") && line.contains(" left"),
+        "unexpected statusline stdout: {line}"
+    );
 
     let cache_entries: Vec<_> = std::fs::read_dir(
         env.xdg_cache_home.as_ref().unwrap().join("ccusageviz"),
@@ -205,6 +169,47 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
     assert!(report["at"].as_i64().unwrap() > 0);
 }
 
+fn seed_statusline_report(env: &Env, session_id: &str, model: &str, percent: f64) -> String {
+    let now_ms = Utc::now().timestamp_millis();
+    let future_reset_sec = (now_ms / 1_000) + 3 * 86_400;
+    let expires_iso = format_iso_ms(now_ms + 295_000);
+    let mut last_line = String::new();
+    for req_count in [1u64, 2u64] {
+        let payload = serde_json::json!({
+            "version": "2.1.260",
+            "session_id": session_id,
+            "model": { "display_name": model },
+            "prompt_cache": {
+                "requests": req_count,
+                "ttl_ms": 300_000,
+                "expires_at": expires_iso
+            },
+            "rate_limits": {
+                "seven_day": {
+                    "used_percentage": percent,
+                    "resets_at": future_reset_sec
+                }
+            }
+        });
+        let mut hook = Command::new(ccquota_bin());
+        configure_cmd(&mut hook, env);
+        hook.arg("statusline")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut child = hook.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(serde_json::to_string(&payload).unwrap().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        last_line = String::from_utf8_lossy(&out.stdout).into_owned();
+    }
+    last_line
+}
+
 struct ChildGuard(Option<Child>);
 
 impl Drop for ChildGuard {
@@ -220,42 +225,7 @@ impl Drop for ChildGuard {
 fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_serve_exits_zero_on_sigint() {
     let tmp = tempfile::tempdir().unwrap();
     let env = setup_sandbox(tmp.path());
-
-    // Seed a fresh statusline report so `serve` and `watch` emit an immediate live reading offline.
-    let now_ms = Utc::now().timestamp_millis();
-    let future_reset_sec = (now_ms / 1_000) + 2 * 86_400;
-    let expires_iso = format_iso_ms(now_ms + 295_000);
-    for req_count in [1u64, 2u64] {
-        let payload = serde_json::json!({
-            "version": "2.1.260",
-            "session_id": "watch-sess",
-            "model": { "display_name": "Sonnet" },
-            "prompt_cache": {
-                "requests": req_count,
-                "ttl_ms": 300_000,
-                "expires_at": expires_iso
-            },
-            "rate_limits": {
-                "seven_day": {
-                    "used_percentage": 54.0,
-                    "resets_at": future_reset_sec
-                }
-            }
-        });
-        let mut hook = Command::new(ccquota_bin());
-        configure_cmd(&mut hook, &env);
-        hook.arg("statusline")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null());
-        let mut child = hook.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(serde_json::to_string(&payload).unwrap().as_bytes())
-            .unwrap();
-        assert!(child.wait().unwrap().success());
-    }
+    seed_statusline_report(&env, "watch-sess", "Sonnet", 54.0);
 
     let port = free_port();
     let mut serve_cmd = Command::new(ccquota_bin());
@@ -277,7 +247,6 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
         "banner={banner}"
     );
 
-    // 1. `watch` piggybacks on running `serve` even when HTTP_PROXY points to a dead port (.no_proxy()).
     let mut watch_cmd = Command::new(ccquota_bin());
     configure_cmd(&mut watch_cmd, &env);
     watch_cmd
@@ -304,7 +273,6 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
         "unexpected watch reading line: {line2}"
     );
 
-    // 2. Sending SIGINT to `serve` while `watch` SSE stream is open exits `serve` 0 within 2s and closes `watch`.
     let sig_start = Instant::now();
     let mut srv = serve_child.0.take().unwrap();
     unsafe {
@@ -324,7 +292,6 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
     let watch_status = watch_child.0.take().unwrap().wait().unwrap();
     assert_eq!(watch_status.code(), Some(0));
 
-    // 3. With no server running on `port`, `watch` falls back to its own poller and prints a `│`-delimited reading.
     let unused_port = free_port();
     let mut fallback_cmd = Command::new(ccquota_bin());
     configure_cmd(&mut fallback_cmd, &env);

@@ -339,7 +339,7 @@ async fn pre_route_guard(req: Request<Body>, next: Next) -> Response {
 }
 
 fn is_local_request(headers: &HeaderMap) -> bool {
-    // Reject DNS-rebinding Host values and cross-origin browser requests before routing.
+    // Loopback bind alone does not block DNS rebinding; require loopback Host and Origin.
     let mut hosts = headers.get_all(header::HOST).iter();
     let Some(host_val) = hosts.next() else {
         return false;

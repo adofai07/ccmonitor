@@ -56,7 +56,7 @@ impl RepoHarness {
             &["clone", "-q", origin.to_str().unwrap(), here.to_str().unwrap()],
         );
 
-        // Configure test author locally on both clones so `git merge` inside `here` never depends on global config.
+        // fast_forward spawns git without GIT_CONFIG_GLOBAL, so configure identity in .git/config.
         for repo in [&there, &here] {
             run_git_sync(repo, &gitconfig, &["config", "user.name", "test"]);
             run_git_sync(
@@ -202,7 +202,6 @@ async fn uncommitted_changes_and_conflicting_untracked_files_are_never_overwritt
     assert_eq!(r.head(), from);
     assert_eq!(r.read("src/lib.rs"), "pub const A: i32 = 2; // mine\n");
 
-    // Untracked files do not block unless upstream writes the same path.
     r.git_here(&["checkout", "-q", "HEAD", "--", "src/lib.rs"]);
     put_files(
         &r.here,

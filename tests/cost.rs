@@ -270,7 +270,6 @@ async fn stop_sends_sigterm_to_inflight_ccusage_child() {
     assert!(res.stale);
     assert!(term_file.exists(), "inflight ccusage must receive SIGTERM");
 
-    // Immediate stop() right after kicking off get_cost() must also cancel cleanly across the spawn window.
     let immediate_marker = tmp.path().join("survived");
     let race_script = write_script(
         tmp.path(),

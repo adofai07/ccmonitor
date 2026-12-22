@@ -536,7 +536,7 @@ async fn run_git(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    // Put git in its own session/process group so killing -pgid also kills HTTPS/SSH helpers.
+    // Isolated process group so -pgid termination reaps git's HTTPS/SSH child helpers.
     #[cfg(unix)]
     cmd.process_group(0);
 

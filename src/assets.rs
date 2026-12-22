@@ -243,7 +243,7 @@ fn read_hardened_disk_file(canonical_root: &Path, rel_path: &str) -> Result<Vec<
     let real = std::fs::canonicalize(&file_path).map_err(classify_io_error)?;
     let target = std::fs::metadata(&real).map_err(classify_io_error)?;
 
-    // Require canonical containment, identical open fd inode/dev, and nlink == 1 (blocking hardlink smuggling).
+    // nlink != 1 rejects hardlinks to outside files that would pass canonical_root containment.
     if !real.starts_with(canonical_root)
         || target.ino() != info.ino()
         || target.dev() != info.dev()
