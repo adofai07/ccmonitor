@@ -1,6 +1,506 @@
+use std::io::{self, IsTerminal, Write};
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::{Local, Utc};
+use futures_util::StreamExt;
+
+use crate::assets::{resolve_public_dir, AssetSource};
+use crate::cost::CostBridge;
+use crate::fit::HISTORY_CAPACITY;
 use crate::paths::Env;
+use crate::poller::{
+    HttpQuotaFetcher, PollerConfig, PollerEvent, QuotaPoller, QuotaSnapshot, DEFAULT_INTERVAL_MS,
+};
+use crate::server::{self, ServerConfig};
+use crate::statusline::{
+    ensure_status_line, run_statusline, EnsureResult, StatusLineOutcome,
+};
+use crate::usage::{get_quota, LimitReading, LimitState};
+
+const DEFAULT_PORT: u16 = 8787;
+
+const HELP: &str = "\
+ccquota — live Claude Code subscription quota
+
+  ccquota json        print the current quota as JSON and exit
+  ccquota watch       print a one-line status as each reading comes in
+  ccquota serve       run the local HTTP + SSE server (default port 8787); sets Claude Code's
+                      status line to the command below if it is unset; run from a git
+                      checkout, keeps to its newest commit (see CCQUOTA_UPDATE)
+  ccquota statusline  Claude Code's status line: reads the session JSON on stdin, files the
+                      usage it carries for the dashboard, prints a short line
+  ccquota statusline install
+                      set it in Claude Code's settings even if it was taken out before
+                      (never over a status line of your own)
+
+Options
+  --help           this message
+
+Environment
+  PORT                       server port (default 8787, loopback only)
+  CLAUDE_CONFIG_DIR          Claude Code's config directory: its .credentials.json, and the
+                             settings.json serve sets the status line in (default ~/.claude)
+  CCQUOTA_CREDENTIALS_PATH   full path to the credentials file, overrides the above; its
+                             account is the one in the .claude.json beside it
+  XDG_CACHE_HOME             where the sample history and the status line's reports are kept
+                             (default ~/.cache); set for serve, it goes into the status line
+  XDG_STATE_HOME             where a status line you took out is remembered (default
+                             ~/.local/state)
+  CCQUOTA_INTERVAL_MS        poll interval (default 120000; the endpoint refuses
+                             sustained rates much above 0.83 req/min)
+  CCQUOTA_RAW=1              add the raw upstream body to `json` output (debug)
+  CCQUOTA_STATUSLINE=off     never touch Claude Code's status line setting
+  CCQUOTA_UPDATE=off         serve neither fetches and fast-forwards its git checkout nor
+                             reloads the dashboards or restarts itself on a new commit
+";
 
 pub fn run(env: Env, args: Vec<String>) -> i32 {
-    let _ = (env, args);
-    unimplemented!()
+    let command = args.first().map(String::as_str).unwrap_or("--help");
+    let sub = args.get(1).map(String::as_str);
+
+    // Sync fast-path: Help and statusline hooks never pay the cost of building a Tokio runtime.
+    match command {
+        "--help" | "-h" | "help" => {
+            let mut out = io::stdout().lock();
+            let _ = out.write_all(HELP.as_bytes());
+            let _ = out.flush();
+            return 0;
+        }
+        "statusline" => return run_statusline_command(&env, sub),
+        "json" | "watch" | "serve" => {}
+        other => {
+            return print_failure(&format!("unknown command: {other}\n\n{HELP}"));
+        }
+    }
+
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => return print_failure(&format!("ERROR: {err}")),
+    };
+
+    rt.block_on(async move {
+        match command {
+            "json" => cmd_json(&env).await,
+            "watch" => cmd_watch(&env).await,
+            "serve" => cmd_serve(&env).await,
+            _ => 1,
+        }
+    })
+}
+
+fn run_statusline_command(env: &Env, sub: Option<&str>) -> i32 {
+    match sub {
+        Some("install") => {
+            let exe = resolve_current_exe(env);
+            let result = ensure_status_line(env, &exe, true);
+            println!("{}", format_statusline_outcome(&result));
+            if is_statusline_set(result.outcome) {
+                0
+            } else {
+                1
+            }
+        }
+        Some(other) => print_failure(&format!(
+            "unknown statusline command: {other} (`ccquota statusline install`, or none)"
+        )),
+        None => {
+            let stdin = io::stdin();
+            let is_tty = stdin.is_terminal();
+            let mut stdout = io::stdout().lock();
+            let now_ms = Utc::now().timestamp_millis();
+            run_statusline(env, stdin, is_tty, &mut stdout, now_ms);
+            let _ = stdout.flush();
+            0
+        }
+    }
+}
+
+async fn cmd_json(env: &Env) -> i32 {
+    let client = match reqwest::Client::builder().build() {
+        Ok(c) => c,
+        Err(err) => return print_failure(&format!("ENET: {err}")),
+    };
+    match get_quota(&client, env).await {
+        Ok(quota) => match serde_json::to_string_pretty(&quota) {
+            Ok(json) => {
+                println!("{json}");
+                0
+            }
+            Err(err) => print_failure(&format!("ERROR: {err}")),
+        },
+        Err(err) => print_failure(&format!("{}: {}", err.code, err.message)),
+    }
+}
+
+async fn cmd_watch(env: &Env) -> i32 {
+    let port = env.port.unwrap_or(DEFAULT_PORT);
+    let url = format!("http://127.0.0.1:{port}");
+    if stream_from_loopback(&url).await {
+        return 0;
+    }
+
+    let client = match reqwest::Client::builder().build() {
+        Ok(c) => c,
+        Err(err) => return print_failure(&format!("ENET: {err}")),
+    };
+    let fetcher = Arc::new(HttpQuotaFetcher::new(client));
+    let poller = QuotaPoller::new(
+        PollerConfig {
+            env: env.clone(),
+            interval_ms: env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS),
+            capacity: HISTORY_CAPACITY,
+        },
+        fetcher,
+    );
+    let mut rx = poller.subscribe();
+    poller.start();
+
+    let shutdown = server::wait_for_shutdown_signal();
+    tokio::pin!(shutdown);
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => {
+                poller.stop();
+                return 0;
+            }
+            ev = rx.recv() => {
+                match ev {
+                    Ok(PollerEvent::Update(snapshot)) => {
+                        println!("{}", format_watch_line(&snapshot));
+                        let _ = io::stdout().flush();
+                    }
+                    Ok(PollerEvent::Error { code, detail, snapshot }) => {
+                        println!("{}  [{code}: {detail}]", format_watch_line(&snapshot));
+                        let _ = io::stdout().flush();
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return 0,
+                }
+            }
+        }
+    }
+}
+
+async fn stream_from_loopback(url: &str) -> bool {
+    // Bypass HTTP_PROXY/ALL_PROXY on loopback so corporate proxy vars never intercept local SSE.
+    let Ok(client) = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(2))
+        .build()
+    else {
+        return false;
+    };
+
+    let Ok(res) = client
+        .get(format!("{url}/api/stream"))
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .send()
+        .await
+    else {
+        return false;
+    };
+    if !res.status().is_success() {
+        return false;
+    }
+
+    println!("following {url} — no second poller started");
+    let _ = io::stdout().flush();
+
+    let mut stream = res.bytes_stream();
+    let mut buffer: Vec<u8> = Vec::new();
+    let shutdown = server::wait_for_shutdown_signal();
+    tokio::pin!(shutdown);
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => return true,
+            maybe_chunk = stream.next() => {
+                let Some(Ok(chunk)) = maybe_chunk else {
+                    println!("feed closed — the server stopped");
+                    let _ = io::stdout().flush();
+                    return true;
+                };
+                for &b in &chunk {
+                    if b != b'\r' {
+                        buffer.push(b);
+                    }
+                }
+                while let Some(cut) = find_frame_boundary(&buffer) {
+                    let frame_bytes = buffer[..cut].to_vec();
+                    buffer.drain(..cut + 2);
+                    if let Ok(frame) = std::str::from_utf8(&frame_bytes) {
+                        if let Some(snapshot) = parse_sse_snapshot_frame(frame) {
+                            println!("{}", format_watch_line(&snapshot));
+                            let _ = io::stdout().flush();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn find_frame_boundary(buf: &[u8]) -> Option<usize> {
+    buf.windows(2).position(|w| w == b"\n\n")
+}
+
+fn parse_sse_snapshot_frame(frame: &str) -> Option<QuotaSnapshot> {
+    let has_named_non_message_event = frame.lines().any(|line| {
+        line.strip_prefix("event:")
+            .is_some_and(|ev| ev.trim() != "message")
+    });
+    if has_named_non_message_event {
+        return None;
+    }
+    let data: String = frame
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:").map(str::trim))
+        .collect();
+    if data.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<QuotaSnapshot>(&data).ok()
+}
+
+async fn cmd_serve(env: &Env) -> i32 {
+    let current_exe = resolve_current_exe(env);
+    let (public_source, git_root) = match resolve_public_dir(env, &current_exe) {
+        Some(dir) => {
+            let root = dir.parent().map(Path::to_path_buf);
+            (AssetSource::Disk(dir), root)
+        }
+        // Standalone embedded mode forces git_root = None so unrelated working-directory repos are untouched.
+        None => (AssetSource::Embedded, None),
+    };
+
+    let client = match reqwest::Client::builder().build() {
+        Ok(c) => c,
+        Err(err) => return print_failure(&format!("ENET: {err}")),
+    };
+    let fetcher = Arc::new(HttpQuotaFetcher::new(client));
+    let poller = Arc::new(QuotaPoller::new(
+        PollerConfig {
+            env: env.clone(),
+            interval_ms: env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS),
+            capacity: HISTORY_CAPACITY,
+        },
+        fetcher,
+    ));
+    let cost = Arc::new(CostBridge::new(resolve_ccusage_bin(env)));
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|text: &str| {
+        println!("{}  {text}", local_clock());
+        let _ = io::stdout().flush();
+    });
+
+    let cfg = ServerConfig {
+        env: env.clone(),
+        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: env.port.unwrap_or(DEFAULT_PORT),
+        public_source,
+        git_root,
+    };
+
+    let handle = match server::serve(cfg, poller, cost, log).await {
+        Ok(h) => h,
+        Err(err) => return print_failure(&format!("{}: {err}", io_error_code(&err))),
+    };
+
+    println!("ccquota serving on {}", handle.url);
+    println!("  /api/quota  /api/stream  /api/history  /api/cost  /healthz");
+    if handle.following_active {
+        let pulls = match handle.following_upstream.as_deref() {
+            Some(up) => format!(
+                "fetches {up} every 2 min and fast-forwards when nothing here is uncommitted"
+            ),
+            None => "no upstream to pull from".to_string(),
+        };
+        println!(
+            "  updates: {pulls}; a new commit reloads open dashboards (CCQUOTA_UPDATE=off to stop)"
+        );
+    }
+
+    let sl = ensure_status_line(env, &current_exe, false);
+    if !is_statusline_quiet(sl.outcome) {
+        println!("  status line: {}", format_statusline_outcome(&sl));
+    }
+    let _ = io::stdout().flush();
+
+    server::wait_for_shutdown_signal().await;
+    handle.shutdown().await;
+    0
+}
+
+fn resolve_ccusage_bin(env: &Env) -> PathBuf {
+    if env.path_var == std::env::var_os("PATH") {
+        return PathBuf::from("ccusage");
+    }
+    if let Some(ref path_var) = env.path_var {
+        for dir in std::env::split_paths(path_var) {
+            let candidate = dir.join("ccusage");
+            if is_executable_file(&candidate) {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("/nonexistent-ccusage-bin")
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+fn resolve_current_exe(env: &Env) -> PathBuf {
+    let proc_arg0 = std::env::args_os().next().map(PathBuf::from);
+    if let Some(ref argv0) = env.argv0 {
+        if proc_arg0.as_ref() != Some(argv0) && argv0.components().count() > 1 {
+            return argv0.clone();
+        }
+    }
+    std::env::current_exe()
+        .ok()
+        .or_else(|| env.argv0.clone())
+        .unwrap_or_default()
+}
+
+fn io_error_code(err: &io::Error) -> &'static str {
+    match err.kind() {
+        io::ErrorKind::AddrInUse => "EADDRINUSE",
+        io::ErrorKind::PermissionDenied => "EACCES",
+        io::ErrorKind::AddrNotAvailable => "EADDRNOTAVAIL",
+        _ => "ERROR",
+    }
+}
+
+fn is_statusline_quiet(outcome: StatusLineOutcome) -> bool {
+    matches!(outcome, StatusLineOutcome::Off | StatusLineOutcome::NoClaude)
+}
+
+fn is_statusline_set(outcome: StatusLineOutcome) -> bool {
+    matches!(
+        outcome,
+        StatusLineOutcome::Installed
+            | StatusLineOutcome::Updated
+            | StatusLineOutcome::Present
+            | StatusLineOutcome::Feeds
+    )
+}
+
+fn format_statusline_outcome(res: &EnsureResult) -> String {
+    let base = match res.outcome {
+        StatusLineOutcome::Installed => "set Claude Code's status line (it was unset) — the dashboard now updates after every Claude Code reply; a session opened on an older Claude Code may need a restart to pick it up",
+        StatusLineOutcome::Updated => "pointed Claude Code's status line at this copy of ccquota and its cache directory",
+        StatusLineOutcome::Present => "Claude Code's status line is ccquota's",
+        StatusLineOutcome::Theirs => "Claude Code has a status line of your own, left as it is — the dashboard takes its readings if it runs `ccquota statusline`, and polls the endpoint otherwise",
+        StatusLineOutcome::Feeds => "Claude Code has a status line of your own that also runs ccquota's, left as it is",
+        StatusLineOutcome::Removed => "left out of Claude Code's status line, as you took it out — `ccquota statusline install` puts it back",
+        StatusLineOutcome::Invalid => "Claude Code's settings.json is not valid JSON, so it was left alone — polling the endpoint instead",
+        StatusLineOutcome::Busy => "Claude Code's settings.json changed while being updated; trying again next start",
+        StatusLineOutcome::Failed => "could not update Claude Code's settings.json",
+        StatusLineOutcome::Off => "CCQUOTA_STATUSLINE is off, so Claude Code's settings were left alone",
+        StatusLineOutcome::NoClaude => "found no Claude Code config directory (CLAUDE_CONFIG_DIR, or ~/.claude) to set it in",
+        StatusLineOutcome::Unsupported => "not set on Windows, where Claude Code may run it through PowerShell — polling the endpoint instead",
+    };
+
+    if res.outcome == StatusLineOutcome::Failed {
+        if let Some(ref code) = res.code {
+            return format!("{base} ({code})");
+        }
+    }
+    if res.hooks_off {
+        let what = if res.outcome == StatusLineOutcome::Installed {
+            "set Claude Code's status line (it was unset)"
+        } else {
+            "Claude Code's status line is ccquota's"
+        };
+        return format!(
+            "{what}, but disableAllHooks is on in those settings, and with it Claude Code runs no status line of yours — polling the endpoint instead"
+        );
+    }
+    base.to_string()
+}
+
+fn format_watch_line(snapshot: &QuotaSnapshot) -> String {
+    let clock = local_clock();
+    let cells: Vec<String> = snapshot
+        .quota
+        .limits
+        .iter()
+        .map(|l| {
+            let pct = match l.percent {
+                None => "  --".to_string(),
+                Some(p) => format!("{:>3}%", p.floor() as i64),
+            };
+            format!(
+                "{} {pct} {:<8} {:>7}",
+                l.key,
+                limit_state_str(l.state),
+                format_resets(l)
+            )
+        })
+        .collect();
+    let stale_suffix = if snapshot.stale { "  (stale)" } else { "" };
+    format!("{clock}  {}{stale_suffix}", cells.join(" │ "))
+}
+
+fn limit_state_str(state: LimitState) -> &'static str {
+    match state {
+        LimitState::Unknown => "unknown",
+        LimitState::Normal => "normal",
+        LimitState::Warning => "warning",
+        LimitState::Critical => "critical",
+        LimitState::Exhausted => "exhausted",
+    }
+}
+
+fn format_resets(limit: &LimitReading) -> String {
+    if limit.state == LimitState::Unknown {
+        return "no data".to_string();
+    }
+    if limit.dormant {
+        return "dormant".to_string();
+    }
+    match limit.resets_in_seconds {
+        None => "--".to_string(),
+        Some(seconds) => format_duration(seconds.max(0)),
+    }
+}
+
+fn format_duration(seconds: i64) -> String {
+    let d = seconds / 86_400;
+    let h = (seconds % 86_400) / 3_600;
+    let m = (seconds % 3_600) / 60;
+    let s = seconds % 60;
+    if d > 0 {
+        format!("{d}d {h}h")
+    } else if h > 0 {
+        format!("{h}h {m:02}m")
+    } else {
+        format!("{m}m {s:02}s")
+    }
+}
+
+fn local_clock() -> String {
+    Local::now().format("%H:%M:%S").to_string()
+}
+
+fn print_failure(message: &str) -> i32 {
+    let mut stderr = io::stderr().lock();
+    let _ = writeln!(stderr, "ccquota: {message}");
+    let _ = stderr.flush();
+    1
 }
