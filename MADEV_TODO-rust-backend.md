@@ -31,7 +31,7 @@ Integration: main
 ### Finalize
 | ID | Agent | Task | Depends on | Status |
 |----|-------|------|------------|--------|
-| T8 | impl4 | Merge from the integration branch: the moment deps clear — no gate — merge `main` (the `Integration:` line's branch) into `feature/rust-backend`, resolving conflicts with best judgment. An extra merge loop appends fresh rows — this one never re-runs. Protocol: `madev:impl` Finalization. | T1, T2, T3, T4, T5, T6, T7 | [ ] |
+| T8 | impl4 | Merge from the integration branch: the moment deps clear — no gate — merge `main` (the `Integration:` line's branch) into `feature/rust-backend`, resolving conflicts with best judgment. An extra merge loop appends fresh rows — this one never re-runs. Protocol: `madev:impl` Finalization. | T1, T2, T3, T4, T5, T6, T7 | [x] |
 | T9 | impl4 | Compact-comments pass over the touched files per the session's coding standards: default none, one line each, no history or rationale; light touch-ups, no behavior change; remove resolved MADEV (and AGY / CLAUDE) notes; commit. | T8 | [ ] |
 | T10 | impl4 | Run the PLAN's Verification on the merged + tidied state, E2E included (`cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo build --release`, `npm test`, and the `/tmp/rust-backend/` E2E run — preflight first, then run unattended when it fits). On failure or preflight no-go, report to the planner and wait for the routed fix — never self-fix, never free up resources; loop until clean. | T9 | [ ] |
 | T11 | user | closure: archive now, or an extra merge loop first? (ask C1) Flipped on the user's "archive" once every review-page piece is ticked, or on "archive anyway". | T10 | [ ] |
