@@ -20,7 +20,7 @@ Integration: main
 ### Phase 3: Poller & Report Ingestion
 | ID | Agent | Task | Depends on | Status |
 |----|-------|------|------------|--------|
-| T4 | impl1 | Implement `src/poller.rs` (`DEFAULT_INTERVAL_MS`, `QuotaSnapshot`, `HistorySpan`, `HistoryPayload`, `PollerEvent`, `QuotaFetcher`, `HttpQuotaFetcher`, `PollerConfig`, `QuotaPoller` with 120 s ±10% jitter, cross-process `last-request` lock floor + 5 s stale reap, `backoff-<account>.json`, 14,400-sample JSONL history & compaction, status-line report watcher + `arm_cover_end` + 8-day sweep, `follow_account`, `EAUTH` single retry), plus `tests/account.rs` (porting `test/account.test.js`) and `tests/poller.rs`. | T2, T3 | [ ] |
+| T4 | impl1 | Implement `src/poller.rs` (`DEFAULT_INTERVAL_MS`, `QuotaSnapshot`, `HistorySpan`, `HistoryPayload`, `PollerEvent`, `QuotaFetcher`, `HttpQuotaFetcher`, `PollerConfig`, `QuotaPoller` with 120 s ±10% jitter, cross-process `last-request` lock floor + 5 s stale reap, `backoff-<account>.json`, 14,400-sample JSONL history & compaction, status-line report watcher + `arm_cover_end` + 8-day sweep, `follow_account`, `EAUTH` single retry), plus `tests/account.rs` (porting `test/account.test.js`) and `tests/poller.rs`. | T2, T3 | [x] |
 
 ### Phase 4: Server, CLI, JS Backend Retirement & Docs
 | ID | Agent | Task | Depends on | Status |
