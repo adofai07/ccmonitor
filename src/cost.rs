@@ -314,11 +314,14 @@ async fn execute_ccusage(inner: &BridgeInner, mut cancel_rx: watch::Receiver<boo
         Cancelled,
     }
 
+    let deadline = tokio::time::Instant::now() + inner.timeout;
+
     let exit = tokio::select! {
         out_res = &mut stdout_task => match out_res {
             Ok(Ok(Some(bytes))) => {
                 tokio::select! {
                     status = child.wait() => WaitExit::Completed(Ok(Ok(Some(bytes))), status),
+                    _ = tokio::time::sleep_until(deadline) => WaitExit::TimedOut,
                     _ = wait_for_cancel(&mut cancel_rx) => WaitExit::Cancelled,
                 }
             }
@@ -327,11 +330,14 @@ async fn execute_ccusage(inner: &BridgeInner, mut cancel_rx: watch::Receiver<boo
                 WaitExit::Completed(Ok(Ok(None)), Ok(default_exit_status()))
             }
             other => {
-                let status = child.wait().await;
-                WaitExit::Completed(other, status)
+                tokio::select! {
+                    status = child.wait() => WaitExit::Completed(other, status),
+                    _ = tokio::time::sleep_until(deadline) => WaitExit::TimedOut,
+                    _ = wait_for_cancel(&mut cancel_rx) => WaitExit::Cancelled,
+                }
             }
         },
-        _ = tokio::time::sleep(inner.timeout) => WaitExit::TimedOut,
+        _ = tokio::time::sleep_until(deadline) => WaitExit::TimedOut,
         _ = wait_for_cancel(&mut cancel_rx) => WaitExit::Cancelled,
     };
 

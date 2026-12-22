@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use ccquota::cli;
 use ccquota::paths::Env;
-use ccquota::types::format_iso_ms;
 
 fn ccquota_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_ccquota"))
@@ -147,7 +146,7 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
         .join("ccusageviz/statusline-installed.json")
         .is_file());
 
-    let line = seed_statusline_report(&env, "sess-abc", "Opus 4.7", 37.0);
+    let (line, expected_at_ms) = seed_statusline_report(&env, "sess-abc", "Opus 4.7", 37.0);
     assert!(
         line.contains("Opus 4.7 · week 37% · ") && line.contains(" left"),
         "unexpected statusline stdout: {line}"
@@ -166,13 +165,19 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
     let report: Value =
         serde_json::from_slice(&std::fs::read(report_entry.path()).unwrap()).unwrap();
     assert_eq!(report["v"], 2);
-    assert!(report["at"].as_i64().unwrap() > 0);
+    assert_eq!(report["at"].as_i64(), Some(expected_at_ms));
 }
 
-fn seed_statusline_report(env: &Env, session_id: &str, model: &str, percent: f64) -> String {
-    let now_ms = Utc::now().timestamp_millis();
-    let future_reset_sec = (now_ms / 1_000) + 3 * 86_400;
-    let expires_iso = format_iso_ms(now_ms + 295_000);
+fn seed_statusline_report(
+    env: &Env,
+    session_id: &str,
+    model: &str,
+    percent: f64,
+) -> (String, i64) {
+    let now_sec = Utc::now().timestamp();
+    let future_reset_sec = now_sec + 3 * 86_400;
+    let expires_sec = now_sec + 240;
+    let expected_at_ms = (expires_sec - 300) * 1_000;
     let mut last_line = String::new();
     for req_count in [1u64, 2u64] {
         let payload = serde_json::json!({
@@ -181,8 +186,8 @@ fn seed_statusline_report(env: &Env, session_id: &str, model: &str, percent: f64
             "model": { "display_name": model },
             "prompt_cache": {
                 "requests": req_count,
-                "ttl_ms": 300_000,
-                "expires_at": expires_iso
+                "ttl": "5m",
+                "expires_at": expires_sec
             },
             "rate_limits": {
                 "seven_day": {
@@ -207,7 +212,7 @@ fn seed_statusline_report(env: &Env, session_id: &str, model: &str, percent: f64
         assert_eq!(out.status.code(), Some(0));
         last_line = String::from_utf8_lossy(&out.stdout).into_owned();
     }
-    last_line
+    (last_line, expected_at_ms)
 }
 
 struct ChildGuard(Option<Child>);
@@ -225,7 +230,7 @@ impl Drop for ChildGuard {
 fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_serve_exits_zero_on_sigint() {
     let tmp = tempfile::tempdir().unwrap();
     let env = setup_sandbox(tmp.path());
-    seed_statusline_report(&env, "watch-sess", "Sonnet", 54.0);
+    let _ = seed_statusline_report(&env, "watch-sess", "Sonnet", 54.0);
 
     let port = free_port();
     let mut serve_cmd = Command::new(ccquota_bin());

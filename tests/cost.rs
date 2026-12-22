@@ -149,10 +149,24 @@ async fn caches_for_five_minutes_deduplicates_single_flight_and_serves_stale_whi
     assert_eq!(stale1.seven_day_total, 1.25);
     assert_eq!(stale1.error, None);
 
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    let spawn_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while std::fs::read_to_string(&count_file)
+        .unwrap_or_default()
+        .lines()
+        .count()
+        < 2
+    {
+        assert!(
+            tokio::time::Instant::now() < spawn_deadline,
+            "timed out waiting for background refresh subprocess to start"
+        );
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
     let stale2 = bridge.get_cost_at(t_expired + 100).await;
     assert!(stale2.stale);
     assert_eq!(stale2.seven_day_total, 1.25);
+    tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(
         std::fs::read_to_string(&count_file).unwrap().lines().count(),
         2
@@ -203,6 +217,20 @@ async fn classifies_enoccusage_etimeout_eparse_eccusage_and_output_cap() {
     assert_eq!(
         r_timeout.error.as_ref().map(|e| e.message.as_str()),
         Some("ccusage did not finish within 20000ms.")
+    );
+
+    let early_close_script = write_script(
+        tmp.path(),
+        "early-close-ccusage",
+        "printf '{\"daily\":[]}'\nexec 1>&-\nsleep 10",
+    );
+    let early_close =
+        CostBridge::new(&early_close_script).with_timeout(Duration::from_millis(120));
+    let r_early_close = early_close.get_cost().await;
+    assert!(r_early_close.stale);
+    assert_eq!(
+        r_early_close.error.as_ref().map(|e| e.code.as_str()),
+        Some("ETIMEOUT")
     );
 
     let bad_json_script = write_script(tmp.path(), "bad-json", "printf 'not-json-at-all'");

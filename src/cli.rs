@@ -45,6 +45,8 @@ Environment
                              settings.json serve sets the status line in (default ~/.claude)
   CCQUOTA_CREDENTIALS_PATH   full path to the credentials file, overrides the above; its
                              account is the one in the .claude.json beside it
+  CCQUOTA_PUBLIC_DIR         serve static assets from this disk directory unconditionally,
+                             never falling back to embedded assets
   XDG_CACHE_HOME             where the sample history and the status line's reports are kept
                              (default ~/.cache); set for serve, it goes into the status line
   XDG_STATE_HOME             where a status line you took out is remembered (default
@@ -54,7 +56,7 @@ Environment
   CCQUOTA_RAW=1              add the raw upstream body to `json` output (debug)
   CCQUOTA_STATUSLINE=off     never touch Claude Code's status line setting
   CCQUOTA_UPDATE=off         serve neither fetches and fast-forwards its git checkout nor
-                             reloads the dashboards or restarts itself on a new commit
+                             reloads open dashboards on public/ changes or logs Rust changes
 ";
 
 pub fn run(env: Env, args: Vec<String>) -> i32 {
