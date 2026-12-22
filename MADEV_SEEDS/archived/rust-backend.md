@@ -1,0 +1,16 @@
+---
+archived: 2026-12-22
+---
+## Outcome
+2026-12-22 — Rewrite `ccquota` CLI and backend in Rust (`feature/rust-backend`)
+
+- **Merge base (`main`):** `45503ae` (`T8` merge from `main` was already up to date; `git merge-base --is-ancestor main HEAD` clean at archival).
+- **What shipped:**
+  - Root Cargo crate `ccusageviz` `0.1.0` (`[lib]` and `[[bin]]` `ccquota`, edition `2021`) replacing `bin/ccquota.js` and `src/*.js` while leaving `public/**`, `tools/{build-weather,zones}.mjs`, and `test/{build-weather,weather-place}.test.js` untouched.
+  - Core foundation & credentials (`src/{paths,types,credentials}.rs`): direct XDG/Claude directory resolution, `Env` injection, read-only `.credentials.json` + macOS `/usr/bin/security` Keychain fallback (`exit 51` locked mapping), and SHA-256 `account_key` / `poll_account_key` scoping.
+  - Quota normalization, burn-rate fit & polling (`src/{usage,fit,poller}.rs`): OAuth usage fetch and error classification, exact DP BIC segmentation (`run_start`, `fit_key`) with `half_step` deadband and `1/12` variance floor, cross-process `last-request` lock floor, `backoff-<account>.json`, 14,400-sample JSONL history compaction, and status-line report watcher (`with_report`, `with_held`, `report_conflicts`).
+  - Status-line hook & installer (`src/statusline.rs`): synchronous stdin hook (TTY/2 s/1 MiB guards, integer marks, single-write `v: 2` reports) and symlink-safe CAS `ensure_status_line` with legacy Node command auto-upgrade and `XDG_STATE_HOME` + legacy cache removal memory.
+  - Support subsystems, server & CLI (`src/{cost,update,assets,server,cli,main}.rs`): 5-min TTL single-flight stale-while-revalidate `ccusage` `CostBridge`, non-interactive git `public/` reload + manifest live-reload (`update::follow`), hybrid POSIX-hardened (`nlink == 1`) disk + `rust-embed` `AssetStore` with `WEATHER_EMPTY` degradation, Axum loopback HTTP/SSE server (pre-routing `Host`/`Origin` 403, `GET`/`HEAD` 405, `HEAD /api/stream` 405, exact CSP), and sync/Tokio CLI (`--help`, `statusline`, `statusline install`, `json`, `watch` `.no_proxy()` SSE piggyback + fallback, `serve`).
+  - Retired Node.js backend (`bin/ccquota.js`, `src/*.js`, `test/{account,fit,update}.test.js`, `test/sandbox.js`), trimmed `test/weather-assets.test.js` to pure cove asset integrity checks, narrowed `package.json`, and updated `README.md` and `.gitignore`.
+- **Verification:** `cargo test` (78 passed, 0 failed across unit + 9 integration suites), `cargo clippy --all-targets -- -D warnings` (0 warnings), `cargo build --release`, `npm test` (21 passed, 0 failed, 1 host tzdata skip), and 6-step isolated `/tmp/rust-backend/` E2E (disk + standalone embedded modes, statusline symlink install & hook ingestion, `watch` SSE piggyback, `< 2 s` `SIGINT` shutdown); `review-status` 0 of 877 pieces unticked.
+- **Deviations:** None from the planned architecture or pinned signatures. Two in-run fixes landed before closure: `[T3]` FIFO EOF synchronization in `tests/statusline.rs` (`1ae3e3d`) and Checkpoint 5 `[fix]` (`db063e7`) sharing the `ccusage` deadline/cancellation across post-stdout `child.wait()`, adding `CCQUOTA_PUBLIC_DIR` to `--help`, and aligning `tests/cli.rs` `prompt_cache` test fixtures.
