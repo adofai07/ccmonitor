@@ -1,22 +1,12 @@
 {
   "name": "ccusageviz",
   "version": "0.1.0",
-  "description": "Live Claude Code subscription quota \u2014 session, weekly and Fable limits from the OAuth usage endpoint.",
+  "private": true,
+  "description": "Frontend build and asset verification scripts for ccusageviz (ccquota Rust CLI & server).",
   "type": "module",
-  "bin": {
-    "ccquota": "./bin/ccquota.js"
-  },
-  "files": [
-    "bin",
-    "src",
-    "public",
-    "README.md",
-    "SPEC-ui.md"
-  ],
   "scripts": {
-    "start": "node bin/ccquota.js serve",
-    "test": "node --test test/*.test.js",
-    "check": "node --check bin/ccquota.js && node --check src/cost.js && node --check src/credentials.js && node --check src/poller.js && node --check src/paths.js && node --check src/server.js && node --check src/statusline.js && node --check src/update.js && node --check src/usage.js"
+    "build:weather": "node tools/build-weather.mjs",
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"

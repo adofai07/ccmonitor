@@ -74,24 +74,30 @@ shows `EAUTH`. It recovers by itself within milliseconds of your next prompt. Tr
 ## Run
 
 ```sh
-node bin/ccquota.js json         # one-shot JSON
-node bin/ccquota.js watch        # one line per reading
-node bin/ccquota.js serve        # http://127.0.0.1:8787
-npm start                        # same as serve
-node bin/ccquota.js statusline   # Claude Code's status line (see below); reads JSON on stdin
-npm test                         # the burn-rate fit, whose account a reading is filed under,
-                                 # and the Weather theme's place, cove files and renderer
+cargo build --release                 # builds ./target/release/ccquota (embeds public/ for standalone use)
+./target/release/ccquota json         # one-shot JSON
+./target/release/ccquota watch        # one line per reading (follows a running serve over SSE if up)
+./target/release/ccquota serve        # http://127.0.0.1:8787
+./target/release/ccquota statusline   # Claude Code's status line (see below); reads JSON on stdin
+cargo install --path .                # optional: install standalone `ccquota` into ~/.cargo/bin
+cargo test                            # Rust backend, fit, credentials, statusline, poller, update, server & CLI tests
+npm test                              # Weather theme place table, cove asset integrity, and wx.js build checks
 ```
 
-No dependencies, no install step. Node >= 20. The tests run against synthetic readings in a
-temporary home and cache, so they never touch your own.
+Built with Rust (stable `cargo`/`rustc`); Node >= 20 is used only for the frontend build tools
+(`tools/*.mjs`) and `npm test`. Run from a checkout (or with `CCQUOTA_PUBLIC_DIR` set), `serve`
+reads `public/` directly from disk; copied or installed standalone without a `public/` directory
+beside it, the `--release` binary serves the embedded allowlisted `public/` assets automatically.
+The tests run against synthetic readings in a temporary home and cache, so they never touch your
+own.
 
 Environment: `PORT` (default 8787), `CLAUDE_CONFIG_DIR` (Claude Code's config directory: its
 credentials, and the `settings.json` the status line is set in), `CCQUOTA_CREDENTIALS_PATH`,
-`XDG_CACHE_HOME` (the history and the status line's reports, default `~/.cache`; the
-directory `serve` uses is written into the status line command, so the reports land where the
-server looks), `XDG_STATE_HOME` (where a status line you took out is remembered, default
-`~/.local/state`), `CCQUOTA_INTERVAL_MS` (poll interval, default 120000),
+`CCQUOTA_PUBLIC_DIR` (serve static assets from this disk directory unconditionally, never falling
+back to embedded assets), `XDG_CACHE_HOME` (the history and the status line's reports, default
+`~/.cache`; the directory `serve` uses is written into the status line command, so the reports
+land where the server looks), `XDG_STATE_HOME` (where a status line you took out is remembered,
+default `~/.local/state`), `CCQUOTA_INTERVAL_MS` (poll interval, default 120000),
 `CCQUOTA_STATUSLINE=off` (never touch Claude Code's status line setting),
 `CCQUOTA_UPDATE=off` (see below) and `CCQUOTA_RAW=1`, which adds the raw
 upstream body to `ccquota json`. `raw` is absent by default so the whole body is not in every
@@ -100,24 +106,26 @@ for a one-shot `json`.
 
 ### Staying on the newest commit
 
-Run from a git checkout (`npm start` in the project folder), `serve` keeps to the newest commit
-of its branch. Every 2 minutes it runs `git fetch`, and when the branch is behind its upstream
-and no tracked file has an uncommitted change, it fast-forwards onto it (`git merge --ff-only`).
-That is the one move that cannot lose anything, so it is the only one it makes. It never merges
-or rebases, and never pulls over local edits or local commits. It says once in its terminal why
-it did not pull (uncommitted changes, a branch that has diverged, a failed fetch), and again only
-when that changes. Git never prompts: it runs without a terminal, so a fetch that would need a
-password fails and says so.
+Run from the root of a git checkout in disk asset mode, `serve` keeps `public/` on the newest
+commit of its branch (standalone embedded mode sets no git root, so an installed `ccquota`
+binary never touches an unrelated repository you happen to run it in). Every 2 minutes it runs
+`git fetch`, and when the branch is behind its upstream and no tracked file has an uncommitted
+change, it fast-forwards onto it (`git merge --ff-only`). That is the one move that cannot lose
+anything, so it is the only one it makes. It never merges or rebases, and never pulls over local
+edits or local commits. It says once in its terminal why it did not pull (uncommitted changes, a
+branch that has diverged, a failed fetch), and again only when that changes. Git never prompts:
+it runs without a terminal, so a fetch that would need a password fails and says so (with any
+credentials stripped from logged URLs).
 
 Whatever moves HEAD (a pull, a commit made here, a checkout) is a new version, read from the
-commit itself. When it changes anything under `public/`, every open dashboard reloads into it,
-keeping its settings, which live in the browser. When it changes the server's own code (`bin/`,
-`src/`, `package.json`, or the cove's `public/weather/manifest.json`, which the server reads once
-at start), the server first checks that the new code parses, then restarts in place: the same
-process, terminal and port, still under `npm start`. The dashboards reconnect to it, and reload
-if the page changed too. Restarting in place needs Node 22.15 or later; on an older Node it says
-to restart it by hand. Uncommitted edits are not a version: they are served as they are on disk,
-and a refresh shows them, as before. `CCQUOTA_UPDATE=off` turns all of this off.
+commit itself. When it changes anything under `public/`, every open dashboard reloads into it
+over SSE (`event: version`), keeping its settings, which live in the browser; when
+`public/weather/manifest.json` changes, the server reloads the cove's allowlist in memory before
+notifying dashboards. When HEAD changes the Rust crate (`Cargo.toml`, `Cargo.lock`, or `src/`),
+`serve` logs once that the server's code changed and to rebuild and restart `ccquota` to run it
+(it never runs `cargo build` or restarts itself unattended). Uncommitted edits are not a
+version: they are served as they are on disk, and a refresh shows them, as before.
+`CCQUOTA_UPDATE=off` turns all of this off.
 
 ### Weather on a hybrid-graphics laptop (Linux)
 
@@ -261,14 +269,15 @@ away.
 (`$CLAUDE_CONFIG_DIR/settings.json`, default `~/.claude/settings.json`) **only when it is
 unset**, and says so on start:
 
-- a status line of your own is never touched. *Ours* is exactly the command it writes — an
-  `XDG_CACHE_HOME=` naming the server's cache directory, a node, a `bin/ccquota.js`, `statusline`
-  and nothing else (or a bare `ccquota statusline`); a command that merely mentions it, such as
+- a status line of your own is never touched. *Ours* is the command it writes — an
+  `XDG_CACHE_HOME=` naming the server's cache directory, the `ccquota` binary, `statusline`
+  and nothing else (or a bare `ccquota statusline`, or an older `node …/bin/ccquota.js statusline`
+  which is upgraded in place); a command that merely mentions it, such as
   a pipeline, is yours. The poller polls for you, unless your line runs ours too (below): serve
   recognises that when it is in the command itself, not inside a script it runs;
-- one that is ours but points at another copy, another node or another cache directory is
-  pointed at this one. The cache directory is always written into the command, so the reports
-  land where the server reads them whatever Claude Code's own environment says;
+- one that is ours but points at another copy, an older Node entrypoint or another cache
+  directory is pointed at this binary. The cache directory is always written into the command, so
+  the reports land where the server reads them whatever Claude Code's own environment says;
 - once ours is there, that is remembered (`statusline-installed.json` in
   `${XDG_STATE_HOME:-~/.local/state}/ccusageviz`, not the cache, so clearing a cache cannot undo
   it): if you take it out, it stays out, and `ccquota statusline install` puts it back;
@@ -292,7 +301,7 @@ To keep a status line of your own and still feed the dashboard, hand the session
 naming the server's cache directory the way ours does:
 
 ```sh
-input=$(cat); printf '%s' "$input" | XDG_CACHE_HOME=~/.cache node /path/to/ccmonitor/bin/ccquota.js statusline >/dev/null; printf '%s' "$input" | ~/.claude/my-statusline.sh
+input=$(cat); printf '%s' "$input" | XDG_CACHE_HOME=~/.cache /path/to/ccquota statusline >/dev/null; printf '%s' "$input" | ~/.claude/my-statusline.sh
 ```
 
 With a custom status line, Claude Code stops showing some footer hints (`esc to interrupt`,
@@ -577,9 +586,9 @@ Static files are the dashboard page, `public/index.html`, the typefaces it uses,
 `public/sprites/train.png`, the Weather theme's renderer, `public/weather/wx.js`, a script the page
 loads only when that theme is shown (the CSP's `script-src 'self'` is for it alone), and the theme's
 cove in `public/weather/`: the models and textures its `manifest.json` lists. Only those exact files
-are served — an allowlist in `src/server.js`, not the directory; the cove's names are read from its
-manifest once, at start, and each must be a lowercase path ending `.glb` or `.webp` — and the page's
-CSP lets it load fonts from this server alone. The page asks for each of the cove's files by its
+are served — an allowlist in `src/assets.rs`, not the directory; the cove's names are read from its
+manifest (and reloaded when `HEAD` updates `manifest.json`), and each must be a lowercase path
+ending `.glb` or `.webp` — and the page's CSP lets it load fonts from this server alone. The page asks for each of the cove's files by its
 content hash (`?v=`), so they are cached for good, and for the manifest afresh every time; a
 checkout without the folder answers an empty manifest, and the theme shows the open sea. Weather's
 cove is built from CC0 models and textures by Poly Haven (polyhaven.com), photographed and made by
@@ -628,23 +637,31 @@ critical  99.75% on max_20x, 99% on max_5x, 95% otherwise
 exhausted 100%
 ```
 
-Thresholds live in one exported constant, `THRESHOLDS` in `src/usage.js`. The 25%/50% weekly
+Thresholds and pace constants live in `src/usage.rs`. The 25%/50% weekly
 tiers are in there to match the source but can never fire — the 70% floor kills them.
 
-The elapsed fraction is worth surfacing on its own; `elapsedFraction()` is exported for it.
+The elapsed fraction is computed in `src/usage.rs` against each window's fixed duration.
 A ring reading 9% is still in trouble if only 3% of the window has gone.
 
 ## Layout
 
 ```
-src/credentials.js   read the token from disk, redact it everywhere else
-src/usage.js         fetch, normalize, thresholds, typed errors
-src/poller.js        interval + backoff + last-good cache + sample history, EventEmitter
-src/server.js        http, SSE, static, loopback guard
-src/statusline.js    Claude Code's status line: file its usage reports; set it if unset
-src/paths.js         the cache and Claude Code directories
-src/cost.js          ccusage subprocess, cached — the footer number, not quota
-bin/ccquota.js       json | watch | serve | statusline
+Cargo.toml           root Rust crate (`ccusageviz`, binary & library `ccquota`)
+src/main.rs          binary entry point (`cli::run`)
+src/lib.rs           12-module crate root
+src/cli.rs           json | watch | serve | statusline (sync fast-path for help & statusline)
+src/paths.rs         Env snapshot, direct XDG cache/state & Claude Code directories, SHA-256 prefix
+src/types.rs         shared wire types, public error sanitization, millisecond ISO-8601 helpers
+src/credentials.rs   read-only OAuth credentials & macOS Keychain fallback, token redaction, account keys
+src/usage.rs         OAuth fetch, normalize, thresholds, status-line & held-reading merge, typed errors
+src/fit.rs           exact DP BIC burn-rate segmentation, deadband & cap ETA projection
+src/statusline.rs    Claude Code status line hook & symlink-safe CAS settings.json installer
+src/poller.rs        interval + jitter + shared floor/backoff + 14,400-sample JSONL history + report watcher
+src/cost.rs          single-flight stale-while-revalidate ccusage subprocess bridge — not quota
+src/update.rs        non-interactive git fetch/fast-forward follower & public/HEAD version hashing
+src/assets.rs        POSIX-hardened disk-first + rust-embed allowlisted static asset store
+src/server.rs        Axum loopback HTTP + SSE server, Host/Origin/method/CSP guards, live manifest reload
+tests/               Rust integration & parity tests (account, usage, fit, statusline, poller, cost, update, server, cli)
 public/index.html    the dashboard: one page, inline style and script
 public/fonts/        bundled typefaces, with their licences and provenance
 public/sprites/      the Train theme's sprite sheet, built from art/
@@ -653,8 +670,9 @@ public/weather/      the Weather theme's renderer (wx.js, built) and its cove: P
 weather/             the renderer's sources (WebGL2 passes, the pacing and detail, the API) and
                      its lab page; wx.js is built from them; not served or shipped
 art/                 the sprites' sources: Aseprite Lua and the packer; not served or shipped
-tools/               build-time scripts: the time zone table, and wx.js from weather/
+tools/               build-time Node scripts: the time zone table, and wx.js from weather/
                      (node tools/build-weather.mjs); not served or shipped
+test/                Node frontend/asset tests (wx.js builder, time zone placement, cove asset integrity)
 ```
 
 ### Colour across the warning band
