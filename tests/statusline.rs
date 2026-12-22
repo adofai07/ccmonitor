@@ -629,12 +629,31 @@ fn ensure_status_line_preserves_symlinks_modes_rejects_dangling_and_detects_cas_
     );
     fs::remove_dir(&link).unwrap();
 
-    // FIFO yields distinct bytes on initial read vs pre-rename CAS re-read without race sleeps.
+    // Wait for write_settings' .tmp sibling before opening the FIFO a second time so read #1 sees EOF.
     let fifo_cstr = std::ffi::CString::new(link.to_str().unwrap()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(fifo_cstr.as_ptr(), 0o600) }, 0);
     let fifo_path = link.clone();
+    let watch_dir = claude_dir(&env);
     let feeder = std::thread::spawn(move || {
         fs::write(&fifo_path, "{}\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let saw_tmp = loop {
+            let found = fs::read_dir(&watch_dir).is_ok_and(|entries| {
+                entries.flatten().any(|e| {
+                    let name = e.file_name();
+                    let s = name.to_string_lossy();
+                    s.contains(".ccquota-") && s.ends_with(".tmp")
+                })
+            });
+            if found {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert!(saw_tmp, "timed out waiting for write_settings temp file");
         fs::write(&fifo_path, "{\"concurrent\":true}\n").unwrap();
     });
     assert_eq!(
