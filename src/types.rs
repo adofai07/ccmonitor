@@ -112,7 +112,10 @@ mod tests {
     fn iso_ms_roundtrips_and_parses_rfc3339_variants() {
         assert_eq!(format_iso_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(format_iso_ms(1_700_000_000_123), "2023-11-14T22:13:20.123Z");
-        assert_eq!(parse_iso_ms("2023-11-14T22:13:20.123Z"), Some(1_700_000_000_123));
+        assert_eq!(
+            parse_iso_ms("2023-11-14T22:13:20.123Z"),
+            Some(1_700_000_000_123)
+        );
         assert_eq!(
             parse_iso_ms("2023-11-14T22:13:20.123456+00:00"),
             Some(1_700_000_000_123)

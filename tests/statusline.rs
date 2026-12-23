@@ -257,7 +257,8 @@ fn record_reading_supports_pre_2_1_251_api_duration_fallback_only_for_old_versio
 }
 
 #[test]
-fn run_statusline_renders_middle_dot_output_files_under_session_account_and_enforces_stdin_guards() {
+fn run_statusline_renders_middle_dot_output_files_under_session_account_and_enforces_stdin_guards()
+{
     let tmp = tempfile::tempdir().unwrap();
     let mut env = sandbox_env(tmp.path());
     fs::write(
@@ -397,11 +398,7 @@ fn ensure_status_line_lifecycle_legacy_upgrade_removal_memory_and_hooks_off() {
     );
 
     let settings_file = claude_dir(&env).join("settings.json");
-    fs::write(
-        &settings_file,
-        r#"{"theme":"dark","disableAllHooks":true}"#,
-    )
-    .unwrap();
+    fs::write(&settings_file, r#"{"theme":"dark","disableAllHooks":true}"#).unwrap();
     let installed = ensure_status_line(&env, exe_a, false);
     assert_eq!(
         installed,
@@ -545,14 +542,15 @@ fn ensure_status_line_lifecycle_legacy_upgrade_removal_memory_and_hooks_off() {
         ensure_status_line(&env, exe_a, true).outcome,
         StatusLineOutcome::Invalid
     );
-    assert_eq!(fs::read_to_string(&settings_file).unwrap(), "{not-valid-json");
+    assert_eq!(
+        fs::read_to_string(&settings_file).unwrap(),
+        "{not-valid-json"
+    );
 
     #[cfg(unix)]
     {
         fs::write(&settings_file, "{}").unwrap();
-        let cellar_bin = tmp
-            .path()
-            .join("brew/Cellar/ccquota/0.1.0/bin/ccquota");
+        let cellar_bin = tmp.path().join("brew/Cellar/ccquota/0.1.0/bin/ccquota");
         let opt_bin = tmp.path().join("brew/opt/ccquota/bin/ccquota");
         fs::create_dir_all(cellar_bin.parent().unwrap()).unwrap();
         fs::create_dir_all(opt_bin.parent().unwrap()).unwrap();

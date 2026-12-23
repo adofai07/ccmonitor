@@ -355,18 +355,14 @@ async fn execute_ccusage(inner: &BridgeInner, mut cancel_rx: watch::Receiver<boo
             RunOutcome::Stopped
         }
         WaitExit::Completed(stdout_res, status_res) => {
-            let (stderr_sample, stderr_total) = match tokio::time::timeout(
-                Duration::from_millis(100),
-                &mut stderr_task,
-            )
-            .await
-            {
-                Ok(Ok(pair)) => pair,
-                _ => {
-                    stderr_task.abort();
-                    (Vec::new(), 0)
-                }
-            };
+            let (stderr_sample, stderr_total) =
+                match tokio::time::timeout(Duration::from_millis(100), &mut stderr_task).await {
+                    Ok(Ok(pair)) => pair,
+                    _ => {
+                        stderr_task.abort();
+                        (Vec::new(), 0)
+                    }
+                };
             match (stdout_res, status_res) {
                 (Ok(Ok(None)), _) => RunOutcome::Failed(plain_failure_log(format!(
                     "stdout exceeded maxBuffer ({max_buffer} bytes)"

@@ -128,9 +128,8 @@ async fn raw_http_get(
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .unwrap();
-    let req = format!(
-        "GET {raw_path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n\r\n"
-    );
+    let req =
+        format!("GET {raw_path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
     tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut raw))
@@ -162,7 +161,8 @@ async fn raw_http_get(
 }
 
 #[tokio::test]
-async fn pre_routing_guards_enforce_loopback_host_origin_methods_head_stream_and_security_headers() {
+async fn pre_routing_guards_enforce_loopback_host_origin_methods_head_stream_and_security_headers()
+{
     let tmp = tempfile::tempdir().unwrap();
     let env = sandbox_env(tmp.path());
     let now_ms = Utc::now().timestamp_millis();
@@ -223,7 +223,12 @@ async fn pre_routing_guards_enforce_loopback_host_origin_methods_head_stream_and
         assert_security_headers(resp.headers());
     }
 
-    for bad_origin in ["https://evil.example", "null", "not-a-url", "file:///etc/passwd"] {
+    for bad_origin in [
+        "https://evil.example",
+        "null",
+        "not-a-url",
+        "file:///etc/passwd",
+    ] {
         let resp = app
             .clone()
             .oneshot(
@@ -325,14 +330,22 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
             interval_ms: 120_000,
             capacity: HISTORY_CAPACITY,
         },
-        MockFetcher::err("ENOCREDS", "Missing /Users/secret_home/.claude/.credentials.json"),
+        MockFetcher::err(
+            "ENOCREDS",
+            "Missing /Users/secret_home/.claude/.credentials.json",
+        ),
     ));
     poller_err.tick_once().await;
 
     let assets = Arc::new(AssetStore::load(AssetSource::Disk(repo_public_dir())));
     let cost = Arc::new(CostBridge::new(fake_ccusage(tmp.path())));
     let (page_tx, _) = watch::channel(None);
-    let app_err = build_router(Arc::clone(&poller_err), Arc::clone(&assets), Arc::clone(&cost), page_tx);
+    let app_err = build_router(
+        Arc::clone(&poller_err),
+        Arc::clone(&assets),
+        Arc::clone(&cost),
+        page_tx,
+    );
 
     let health_resp = app_err
         .clone()
@@ -346,11 +359,13 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
         .await
         .unwrap();
     assert_eq!(health_resp.status(), StatusCode::OK);
-    let health_json: Value = serde_json::from_slice(
-        &health_resp.into_body().collect().await.unwrap().to_bytes(),
-    )
-    .unwrap();
-    assert_eq!(health_json, serde_json::json!({ "ok": true, "version": "0.1.0" }));
+    let health_json: Value =
+        serde_json::from_slice(&health_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(
+        health_json,
+        serde_json::json!({ "ok": true, "version": "0.1.0" })
+    );
 
     let quota_resp = app_err
         .clone()
@@ -363,10 +378,9 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
         )
         .await
         .unwrap();
-    let quota_json: Value = serde_json::from_slice(
-        &quota_resp.into_body().collect().await.unwrap().to_bytes(),
-    )
-    .unwrap();
+    let quota_json: Value =
+        serde_json::from_slice(&quota_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
     assert_eq!(quota_json["lastError"]["code"], "ENOCREDS");
     assert_eq!(
         quota_json["lastError"]["message"],
@@ -386,10 +400,8 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
         .await
         .unwrap();
     assert_eq!(hist_resp.status(), StatusCode::OK);
-    let hist_json: Value = serde_json::from_slice(
-        &hist_resp.into_body().collect().await.unwrap().to_bytes(),
-    )
-    .unwrap();
+    let hist_json: Value =
+        serde_json::from_slice(&hist_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let hist_obj = hist_json.as_object().unwrap();
     assert!(!hist_obj.contains_key("spanSeconds"));
     assert!(!hist_obj.contains_key("keptFrom"));
@@ -416,7 +428,10 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
     )
     .unwrap();
     let span_obj = span_empty_json.as_object().unwrap();
-    assert_eq!(span_obj.get("spanSeconds").and_then(Value::as_f64), Some(3600.0));
+    assert_eq!(
+        span_obj.get("spanSeconds").and_then(Value::as_f64),
+        Some(3600.0)
+    );
     assert_eq!(span_obj.get("keptFrom"), Some(&Value::Null));
 
     for bad_uri in [
@@ -453,10 +468,8 @@ async fn endpoints_serve_healthz_sanitized_quota_history_span_and_cost() {
         .await
         .unwrap();
     assert_eq!(cost_resp.status(), StatusCode::OK);
-    let cost_json: Value = serde_json::from_slice(
-        &cost_resp.into_body().collect().await.unwrap().to_bytes(),
-    )
-    .unwrap();
+    let cost_json: Value =
+        serde_json::from_slice(&cost_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(cost_json["sevenDayTotal"], 2.5);
 }
 
@@ -497,7 +510,10 @@ async fn sse_stream_emits_initial_snapshot_fifteen_second_ping_and_deduped_versi
         .await
         .unwrap();
     assert_eq!(resp1.status(), StatusCode::OK);
-    assert_eq!(resp1.headers().get("content-type").unwrap(), "text/event-stream");
+    assert_eq!(
+        resp1.headers().get("content-type").unwrap(),
+        "text/event-stream"
+    );
     assert_eq!(resp1.headers().get("cache-control").unwrap(), "no-cache");
     assert_eq!(resp1.headers().get("x-accel-buffering").unwrap(), "no");
     assert_security_headers(resp1.headers());
@@ -589,14 +605,8 @@ async fn server_serves_cove_manifest_types_caching_degrades_on_bad_manifest_and_
     let manifest_raw = std::fs::read(pub_dir.join("weather/manifest.json")).unwrap();
     let manifest: Value = serde_json::from_slice(&manifest_raw).unwrap();
     let files = manifest["files"].as_object().unwrap();
-    let (glb_name, glb_meta) = files
-        .iter()
-        .find(|(n, _)| n.ends_with(".glb"))
-        .unwrap();
-    let (webp_name, webp_meta) = files
-        .iter()
-        .find(|(n, _)| n.ends_with(".webp"))
-        .unwrap();
+    let (glb_name, glb_meta) = files.iter().find(|(n, _)| n.ends_with(".glb")).unwrap();
+    let (webp_name, webp_meta) = files.iter().find(|(n, _)| n.ends_with(".webp")).unwrap();
 
     let handle = serve(
         ServerConfig {
@@ -618,10 +628,7 @@ async fn server_serves_cove_manifest_types_caching_degrades_on_bad_manifest_and_
     assert_eq!(st_list, 200);
     assert!(h_list["content-type"].starts_with("application/json"));
     assert_eq!(h_list["cache-control"], "no-cache");
-    assert_eq!(
-        serde_json::from_slice::<Value>(&b_list).unwrap(),
-        manifest
-    );
+    assert_eq!(serde_json::from_slice::<Value>(&b_list).unwrap(), manifest);
 
     let (st_glb, h_glb, b_glb) =
         raw_http_get(port, &format!("/weather/{glb_name}"), "127.0.0.1").await;
@@ -687,7 +694,11 @@ async fn server_serves_cove_manifest_types_caching_degrades_on_bad_manifest_and_
 
     handle.shutdown().await;
 
-    for variant in [None, Some(r#"{"v":1,"files":"#), Some(r#"{"v":1,"files":[]}"#)] {
+    for variant in [
+        None,
+        Some(r#"{"v":1,"files":"#),
+        Some(r#"{"v":1,"files":[]}"#),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let disk_pub = dir.path().join("public");
         std::fs::create_dir_all(&disk_pub).unwrap();
@@ -732,7 +743,8 @@ async fn server_serves_cove_manifest_types_caching_degrades_on_bad_manifest_and_
 }
 
 #[tokio::test]
-async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_disables_git_follow() {
+async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_disables_git_follow()
+{
     let tmp = tempfile::tempdir().unwrap();
     let gitconfig = tmp.path().join("gitconfig");
     std::fs::write(
@@ -748,7 +760,11 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
             .env("GIT_CONFIG_GLOBAL", &gitconfig)
             .output()
             .unwrap();
-        assert!(out.status.success(), "{:?}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     };
 
     let repo = tmp.path().join("repo");
@@ -763,7 +779,11 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
     std::fs::write(repo.join("Cargo.lock"), "# lock\n").unwrap();
     std::fs::write(repo.join("src/lib.rs"), "pub const V: u32 = 1;\n").unwrap();
     std::fs::write(repo.join("public/index.html"), "<p>v1</p>").unwrap();
-    std::fs::write(repo.join("public/weather/manifest.json"), "{\"v\":1,\"files\":{}}\n").unwrap();
+    std::fs::write(
+        repo.join("public/weather/manifest.json"),
+        "{\"v\":1,\"files\":{}}\n",
+    )
+    .unwrap();
     std::fs::write(repo.join("public/weather/cove/new.webp"), b"webp-data").unwrap();
     run_git(&repo, &["add", "-A"]);
     run_git(&repo, &["commit", "-qm", "init"]);
@@ -823,7 +843,10 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
     .unwrap();
     std::fs::write(repo.join("src/lib.rs"), "pub const V: u32 = 2;\n").unwrap();
     run_git(&repo, &["add", "-A"]);
-    run_git(&repo, &["commit", "-qm", "add cove asset and server change"]);
+    run_git(
+        &repo,
+        &["commit", "-qm", "add cove asset and server change"],
+    );
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {

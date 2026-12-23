@@ -90,8 +90,9 @@ fn help_unknown_and_missing_creds_json_return_expected_exit_codes_and_messages()
     bad_sl.args(["statusline", "bogus"]);
     let bad_sl_out = bad_sl.output().unwrap();
     assert_eq!(bad_sl_out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&bad_sl_out.stderr)
-        .contains("unknown statusline command: bogus"));
+    assert!(
+        String::from_utf8_lossy(&bad_sl_out.stderr).contains("unknown statusline command: bogus")
+    );
 
     let mut json_cmd = Command::new(ccquota_bin());
     configure_cmd(&mut json_cmd, &env);
@@ -130,7 +131,10 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
 
     let settings: Value = serde_json::from_str(
         &std::fs::read_to_string(
-            env.claude_config_dir.as_ref().unwrap().join("settings.json"),
+            env.claude_config_dir
+                .as_ref()
+                .unwrap()
+                .join("settings.json"),
         )
         .unwrap(),
     )
@@ -152,12 +156,11 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
         "unexpected statusline stdout: {line}"
     );
 
-    let cache_entries: Vec<_> = std::fs::read_dir(
-        env.xdg_cache_home.as_ref().unwrap().join("ccusageviz"),
-    )
-    .unwrap()
-    .flatten()
-    .collect();
+    let cache_entries: Vec<_> =
+        std::fs::read_dir(env.xdg_cache_home.as_ref().unwrap().join("ccusageviz"))
+            .unwrap()
+            .flatten()
+            .collect();
     let report_entry = cache_entries
         .iter()
         .find(|e| e.file_name().to_string_lossy().starts_with("statusline-"))
@@ -168,12 +171,7 @@ fn statusline_install_and_hook_execution_format_output_and_write_fresh_report() 
     assert_eq!(report["at"].as_i64(), Some(expected_at_ms));
 }
 
-fn seed_statusline_report(
-    env: &Env,
-    session_id: &str,
-    model: &str,
-    percent: f64,
-) -> (String, i64) {
+fn seed_statusline_report(env: &Env, session_id: &str, model: &str, percent: f64) -> (String, i64) {
     let now_sec = Utc::now().timestamp();
     let future_reset_sec = now_sec + 3 * 86_400;
     let expires_sec = now_sec + 240;
@@ -227,7 +225,8 @@ impl Drop for ChildGuard {
 }
 
 #[test]
-fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_serve_exits_zero_on_sigint() {
+fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_serve_exits_zero_on_sigint(
+) {
     let tmp = tempfile::tempdir().unwrap();
     let env = setup_sandbox(tmp.path());
     let _ = seed_statusline_report(&env, "watch-sess", "Sonnet", 54.0);
@@ -243,8 +242,7 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
         .stderr(Stdio::piped());
     let mut serve_child = ChildGuard(Some(serve_cmd.spawn().unwrap()));
 
-    let mut serve_stdout =
-        BufReader::new(serve_child.0.as_mut().unwrap().stdout.take().unwrap());
+    let mut serve_stdout = BufReader::new(serve_child.0.as_mut().unwrap().stdout.take().unwrap());
     let mut banner = String::new();
     serve_stdout.read_line(&mut banner).unwrap();
     assert!(
@@ -262,8 +260,7 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut watch_child = ChildGuard(Some(watch_cmd.spawn().unwrap()));
-    let mut watch_stdout =
-        BufReader::new(watch_child.0.as_mut().unwrap().stdout.take().unwrap());
+    let mut watch_stdout = BufReader::new(watch_child.0.as_mut().unwrap().stdout.take().unwrap());
 
     let mut line1 = String::new();
     let mut line2 = String::new();
@@ -306,8 +303,7 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut fallback_child = ChildGuard(Some(fallback_cmd.spawn().unwrap()));
-    let mut fb_stdout =
-        BufReader::new(fallback_child.0.as_mut().unwrap().stdout.take().unwrap());
+    let mut fb_stdout = BufReader::new(fallback_child.0.as_mut().unwrap().stdout.take().unwrap());
     let mut fb_line = String::new();
     fb_stdout.read_line(&mut fb_line).unwrap();
     assert!(

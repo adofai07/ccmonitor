@@ -21,7 +21,13 @@ fn js_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-fn readings(segments: &[(f64, f64)], start: f64, offset: f64, step: f64, now_ms: i64) -> SyntheticSeries {
+fn readings(
+    segments: &[(f64, f64)],
+    start: f64,
+    offset: f64,
+    step: f64,
+    now_ms: i64,
+) -> SyntheticSeries {
     let hours: f64 = segments.iter().map(|(h, _)| *h).sum();
     let n = js_round((hours * (H_MS as f64)) / (IV_MS as f64)) as usize + 1;
     let usage = |h: f64| -> f64 {
@@ -60,7 +66,8 @@ fn readings(segments: &[(f64, f64)], start: f64, offset: f64, step: f64, now_ms:
 }
 
 fn fit_weekly(series: &SyntheticSeries, reset_in_hours: Option<f64>) -> FitResult {
-    let reset_iso = reset_in_hours.map(|h| format_iso_ms(series.now_ms + (h * (H_MS as f64)) as i64));
+    let reset_iso =
+        reset_in_hours.map(|h| format_iso_ms(series.now_ms + (h * (H_MS as f64)) as i64));
     fit_key(
         &series.pts,
         "weekly",
@@ -81,10 +88,17 @@ fn assert_near(got: Option<f64>, want: f64, within: f64, what: &str) {
 #[test]
 fn steady_burn_reads_its_rate_slow_ones_included() {
     for step in [1.0, 0.1] {
-        let unit = if step == 1.0 { "whole points" } else { "tenths" };
+        let unit = if step == 1.0 {
+            "whole points"
+        } else {
+            "tenths"
+        };
         for rate in [0.3, 0.65, 1.0, 1.5, 3.0] {
             for offset in OFFSETS {
-                let f = fit_weekly(&readings(&[(12.0, rate)], 20.0, offset, step, BASE_NOW_MS), Some(160.0));
+                let f = fit_weekly(
+                    &readings(&[(12.0, rate)], 20.0, offset, step, BASE_NOW_MS),
+                    Some(160.0),
+                );
                 assert_near(
                     f.burn_percent_per_hour,
                     rate,
@@ -99,14 +113,18 @@ fn steady_burn_reads_its_rate_slow_ones_included() {
 #[test]
 fn steady_burn_reaching_cap_before_reset_projects_eta() {
     for step in [1.0, 0.1] {
-        let unit = if step == 1.0 { "whole points" } else { "tenths" };
+        let unit = if step == 1.0 {
+            "whole points"
+        } else {
+            "tenths"
+        };
         for rate in [0.65, 1.0, 3.0] {
             for offset in OFFSETS {
                 let r = readings(&[(12.0, rate)], 20.0, offset, step, BASE_NOW_MS);
                 let f = fit_weekly(&r, Some(160.0));
-                let projected = f
-                    .projected_at
-                    .unwrap_or_else(|| panic!("{rate} %/hr, offset {offset} ({unit}): no projection"));
+                let projected = f.projected_at.unwrap_or_else(|| {
+                    panic!("{rate} %/hr, offset {offset} ({unit}): no projection")
+                });
                 let truth = (100.0 - r.truth) / rate;
                 let got_hours = (projected - r.now_ms) as f64 / (H_MS as f64);
                 assert_near(
@@ -126,15 +144,26 @@ fn rate_is_current_runs_after_regime_changes() {
         ("idle, then a burn", &[(6.0, 0.0), (3.0, 3.0)], 3.0),
         ("slow, then fast", &[(6.0, 1.0), (3.0, 5.0)], 5.0),
         ("fast, then slow", &[(4.0, 4.0), (5.0, 1.0)], 1.0),
-        ("burn, lunch, burn", &[(3.0, 3.0), (1.0, 0.0), (2.0, 3.0)], 3.0),
+        (
+            "burn, lunch, burn",
+            &[(3.0, 3.0), (1.0, 0.0), (2.0, 3.0)],
+            3.0,
+        ),
         ("three rates", &[(3.0, 1.0), (3.0, 4.0), (3.0, 2.0)], 2.0),
         ("idle, then a slow burn", &[(5.0, 0.0), (7.0, 0.8)], 0.8),
     ];
     for step in [1.0, 0.1] {
-        let unit = if step == 1.0 { "whole points" } else { "tenths" };
+        let unit = if step == 1.0 {
+            "whole points"
+        } else {
+            "tenths"
+        };
         for (name, segments, rate) in cases {
             for offset in OFFSETS {
-                let f = fit_weekly(&readings(segments, 20.0, offset, step, BASE_NOW_MS), Some(160.0));
+                let f = fit_weekly(
+                    &readings(segments, 20.0, offset, step, BASE_NOW_MS),
+                    Some(160.0),
+                );
                 assert_near(
                     f.burn_percent_per_hour,
                     rate,
@@ -149,9 +178,16 @@ fn rate_is_current_runs_after_regime_changes() {
 #[test]
 fn idle_and_post_burn_stops_read_zero_with_no_projection() {
     for step in [1.0, 0.1] {
-        let unit = if step == 1.0 { "whole points" } else { "tenths" };
+        let unit = if step == 1.0 {
+            "whole points"
+        } else {
+            "tenths"
+        };
         for offset in OFFSETS {
-            let f = fit_weekly(&readings(&[(12.0, 0.0)], 20.0, offset, step, BASE_NOW_MS), Some(160.0));
+            let f = fit_weekly(
+                &readings(&[(12.0, 0.0)], 20.0, offset, step, BASE_NOW_MS),
+                Some(160.0),
+            );
             assert_near(
                 f.burn_percent_per_hour,
                 0.0,
@@ -163,13 +199,28 @@ fn idle_and_post_burn_stops_read_zero_with_no_projection() {
     }
 
     let stops: [RegimeCase<'_>; 3] = [
-        ("3 %/hr in whole points, 45 minutes on", &[(6.0, 3.0), (0.75, 0.0)], 1.0),
-        ("0.65 %/hr in whole points, 3 hours on", &[(8.0, 0.65), (3.0, 0.0)], 1.0),
-        ("3 %/hr in tenths, 30 minutes on", &[(6.0, 3.0), (0.5, 0.0)], 0.1),
+        (
+            "3 %/hr in whole points, 45 minutes on",
+            &[(6.0, 3.0), (0.75, 0.0)],
+            1.0,
+        ),
+        (
+            "0.65 %/hr in whole points, 3 hours on",
+            &[(8.0, 0.65), (3.0, 0.0)],
+            1.0,
+        ),
+        (
+            "3 %/hr in tenths, 30 minutes on",
+            &[(6.0, 3.0), (0.5, 0.0)],
+            0.1,
+        ),
     ];
     for (name, segments, step) in stops {
         for offset in OFFSETS {
-            let f = fit_weekly(&readings(segments, 20.0, offset, step, BASE_NOW_MS), Some(160.0));
+            let f = fit_weekly(
+                &readings(segments, 20.0, offset, step, BASE_NOW_MS),
+                Some(160.0),
+            );
             assert_near(
                 f.burn_percent_per_hour,
                 0.0,
@@ -199,12 +250,30 @@ fn eta_uncertainty_is_non_null_even_when_projected_at_is_null() {
 #[test]
 fn reset_drop_and_max_gap_break_contiguous_run() {
     let samples = vec![
-        Sample { t: BASE_NOW_MS - 5 * IV_MS, p: [Some(80.0), None, None] },
-        Sample { t: BASE_NOW_MS - 4 * IV_MS, p: [Some(82.0), None, None] },
-        Sample { t: BASE_NOW_MS - 3 * IV_MS, p: [Some(5.0), None, None] },
-        Sample { t: BASE_NOW_MS - 2 * IV_MS, p: [Some(7.0), None, None] },
-        Sample { t: BASE_NOW_MS - IV_MS, p: [Some(9.0), None, None] },
-        Sample { t: BASE_NOW_MS, p: [Some(11.0), None, None] },
+        Sample {
+            t: BASE_NOW_MS - 5 * IV_MS,
+            p: [Some(80.0), None, None],
+        },
+        Sample {
+            t: BASE_NOW_MS - 4 * IV_MS,
+            p: [Some(82.0), None, None],
+        },
+        Sample {
+            t: BASE_NOW_MS - 3 * IV_MS,
+            p: [Some(5.0), None, None],
+        },
+        Sample {
+            t: BASE_NOW_MS - 2 * IV_MS,
+            p: [Some(7.0), None, None],
+        },
+        Sample {
+            t: BASE_NOW_MS - IV_MS,
+            p: [Some(9.0), None, None],
+        },
+        Sample {
+            t: BASE_NOW_MS,
+            p: [Some(11.0), None, None],
+        },
     ];
     let f = fit_key(
         &samples,

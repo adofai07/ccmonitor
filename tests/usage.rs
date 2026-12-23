@@ -26,7 +26,10 @@ fn test_client() -> reqwest::Client {
     reqwest::Client::builder().no_proxy().build().unwrap()
 }
 
-async fn spawn_single_http_response(raw_response: Vec<u8>, delay_before_body: Option<Duration>) -> String {
+async fn spawn_single_http_response(
+    raw_response: Vec<u8>,
+    delay_before_body: Option<Duration>,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -203,7 +206,9 @@ async fn error_ordering_redaction_retry_after_and_transport_classification() {
     assert!(err.message.contains("sk-ant-oat01…(35 chars)"));
     assert!(!err.message.contains(&creds.access_token));
 
-    let resp_429 = b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 180\r\ncontent-length: 2\r\n\r\n{}".to_vec();
+    let resp_429 =
+        b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 180\r\ncontent-length: 2\r\n\r\n{}"
+            .to_vec();
     let url = spawn_single_http_response(resp_429, None).await;
     let err = fetch_usage(&client, &url, &creds).await.unwrap_err();
     assert_eq!(err.code, "ERATE");
@@ -223,7 +228,10 @@ async fn error_ordering_redaction_retry_after_and_transport_classification() {
         let err = fetch_usage(&client, &url, &creds).await.unwrap_err();
         assert_eq!(err.code, "EAPI");
         assert_eq!(err.status, Some(code_num));
-        assert_eq!(err.message, format!("Usage endpoint returned HTTP {code_num}."));
+        assert_eq!(
+            err.message,
+            format!("Usage endpoint returned HTTP {code_num}.")
+        );
     }
 
     let closed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -259,9 +267,11 @@ async fn error_ordering_redaction_retry_after_and_transport_classification() {
         "Cannot resolve api.anthropic.com — offline?"
     );
 
-    let timeout_url =
-        spawn_single_http_response(b"HTTP/1.1 200 OK\r\n\r\n{}".to_vec(), Some(Duration::from_millis(5_300)))
-            .await;
+    let timeout_url = spawn_single_http_response(
+        b"HTTP/1.1 200 OK\r\n\r\n{}".to_vec(),
+        Some(Duration::from_millis(5_300)),
+    )
+    .await;
     let body_stall_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let body_stall_addr = body_stall_listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -364,8 +374,14 @@ fn tier_thresholds_and_pace_warnings_follow_window_elapsed_rules() {
     assert_eq!(caught_up_q.limits[0].state, LimitState::Normal);
     assert_eq!(caught_up_q.limits[1].state, LimitState::Normal);
 
-    assert_eq!(seconds_until(Some(&format_iso_ms(NOW_MS - 5_000)), NOW_MS), Some(0));
-    assert_eq!(seconds_until(Some(&format_iso_ms(NOW_MS + 1_500)), NOW_MS), Some(2));
+    assert_eq!(
+        seconds_until(Some(&format_iso_ms(NOW_MS - 5_000)), NOW_MS),
+        Some(0)
+    );
+    assert_eq!(
+        seconds_until(Some(&format_iso_ms(NOW_MS + 1_500)), NOW_MS),
+        Some(2)
+    );
     assert_eq!(seconds_until(None, NOW_MS), None);
 }
 
@@ -427,7 +443,10 @@ fn with_report_with_held_and_report_conflicts_preserve_rounding_and_null_reset_s
     };
     let with_null_reset = with_report(Some(&base), &null_reset_report, NOW_MS);
     assert_eq!(with_null_reset.limits[1].percent, Some(55.5));
-    assert_eq!(with_null_reset.limits[1].resets_at.as_deref(), Some(reset.as_str()));
+    assert_eq!(
+        with_null_reset.limits[1].resets_at.as_deref(),
+        Some(reset.as_str())
+    );
 
     let drop_without_fell = Report {
         v: 2,

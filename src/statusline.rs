@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::credentials::account_key;
-use crate::paths::{cache_dir, claude_dir, lexical_resolve, state_dir, sha256_prefix, Env};
+use crate::paths::{cache_dir, claude_dir, lexical_resolve, sha256_prefix, state_dir, Env};
 use crate::types::{format_iso_ms, parse_iso_ms, Report, ReportLimit, ReportLimits, ROUNDING};
 
 pub const FRESH_MS: i64 = 300_000;
@@ -112,12 +112,7 @@ pub fn read_report(path: &Path) -> Option<Report> {
     })
 }
 
-pub fn record_reading(
-    path: &Path,
-    input: &Value,
-    limits: &ReportLimits,
-    now_ms: i64,
-) -> bool {
+pub fn record_reading(path: &Path, input: &Value, limits: &ReportLimits, now_ms: i64) -> bool {
     let prev = read_report(path);
     let Some(mark) = mark_of(input) else {
         return false;
@@ -194,7 +189,10 @@ fn run_statusline_with_timeout(
 
 fn parse_report_window(raw: Option<&Value>) -> Option<ReportLimit> {
     let obj = raw?.as_object()?;
-    let percent = obj.get("percent")?.as_f64().filter(|p| p.is_finite() && *p >= 0.0)?;
+    let percent = obj
+        .get("percent")?
+        .as_f64()
+        .filter(|p| p.is_finite() && *p >= 0.0)?;
     let resets_at = obj
         .get("resetsAt")
         .and_then(Value::as_str)
@@ -262,14 +260,10 @@ fn with_falls(limits: &ReportLimits, prev: Option<&Report>) -> ReportLimits {
     }
 }
 
-fn window_with_fall(
-    cur: Option<&ReportLimit>,
-    prev: Option<&ReportLimit>,
-) -> Option<ReportLimit> {
+fn window_with_fall(cur: Option<&ReportLimit>, prev: Option<&ReportLimit>) -> Option<ReportLimit> {
     let w = cur?;
-    let fell = prev.is_some_and(|was| {
-        was.resets_at == w.resets_at && was.percent - w.percent >= ROUNDING
-    });
+    let fell =
+        prev.is_some_and(|was| was.resets_at == w.resets_at && was.percent - w.percent >= ROUNDING);
     Some(ReportLimit {
         percent: w.percent,
         resets_at: w.resets_at.clone(),
@@ -303,7 +297,9 @@ fn mark_of(input: &Value) -> Option<String> {
     ) {
         return None;
     }
-    let api = input.get("cost").and_then(|c| c.get("total_api_duration_ms"));
+    let api = input
+        .get("cost")
+        .and_then(|c| c.get("total_api_duration_ms"));
     finite_number_str(api, true).map(|ms| format!("a{ms}"))
 }
 
@@ -403,8 +399,8 @@ fn write_report(path: &Path, report: &Report) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    let bytes =
-        serde_json::to_vec(report).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    let bytes = serde_json::to_vec(report)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     fs::write(path, &bytes)
 }
 
@@ -1099,7 +1095,10 @@ fn remember_installed(env: &Env, file: &Path) {
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v.get("files").and_then(Value::as_array).cloned())
         .unwrap_or_default();
-    if files.iter().any(|item| item.as_str() == Some(target.as_str())) {
+    if files
+        .iter()
+        .any(|item| item.as_str() == Some(target.as_str()))
+    {
         return;
     }
     files.push(Value::String(target));
@@ -1113,9 +1112,9 @@ fn remember_installed(env: &Env, file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::HashMap;
     use std::ffi::OsString;
-    use serde_json::json;
 
     #[test]
     fn shell_quote_and_words_roundtrip_special_paths_and_reject_operators() {
@@ -1165,7 +1164,10 @@ mod tests {
             "input=$(cat); printf '%s' \"$input\" | ccquota statusline >/dev/null; my-line",
             "~/.claude/my-statusline.sh",
         ] {
-            assert!(!is_ours(&json!({ "type": "command", "command": not_ours })), "{not_ours}");
+            assert!(
+                !is_ours(&json!({ "type": "command", "command": not_ours })),
+                "{not_ours}"
+            );
         }
 
         for feeds in [
@@ -1202,7 +1204,12 @@ mod tests {
             ..Env::default()
         };
         assert_eq!(
-            stable_exe_with(&env_with_path, &cellar, |p| links.get(p).cloned(), |_| false),
+            stable_exe_with(
+                &env_with_path,
+                &cellar,
+                |p| links.get(p).cloned(),
+                |_| false
+            ),
             brew_bin
         );
 
@@ -1259,7 +1266,12 @@ mod tests {
             ..Env::default()
         };
         assert_eq!(
-            stable_exe_with(&env_stable, &cargo_bin, |p| links.get(p).cloned(), |_| false),
+            stable_exe_with(
+                &env_stable,
+                &cargo_bin,
+                |p| links.get(p).cloned(),
+                |_| false
+            ),
             cargo_bin
         );
     }
@@ -1287,7 +1299,9 @@ mod tests {
             None
         );
         assert_eq!(
-            mark_of(&json!({ "version": "2.1.251-beta.1", "cost": { "total_api_duration_ms": 850 } })),
+            mark_of(
+                &json!({ "version": "2.1.251-beta.1", "cost": { "total_api_duration_ms": 850 } })
+            ),
             None
         );
     }
@@ -1310,7 +1324,10 @@ mod tests {
             fs::write(&file, "{\"theme\":\"light\"}\n").unwrap();
         });
         assert_eq!(outcome, WriteOutcome::Changed);
-        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"theme\":\"light\"}\n");
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\"theme\":\"light\"}\n"
+        );
         let entries: Vec<_> = fs::read_dir(tmp.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

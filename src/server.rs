@@ -202,8 +202,7 @@ pub async fn serve_with_intervals(
                     check_ms,
                 },
                 move |next, previous| {
-                    if next.server != previous.server
-                        && !told_restart.swap(true, Ordering::Relaxed)
+                    if next.server != previous.server && !told_restart.swap(true, Ordering::Relaxed)
                     {
                         log_cb("the server's code changed; rebuild and restart ccquota to run it");
                     }
@@ -370,8 +369,7 @@ fn is_local_request(headers: &HeaderMap) -> bool {
     let Ok(parsed) = reqwest::Url::parse(origin_str) else {
         return false;
     };
-    matches!(parsed.scheme(), "http" | "https")
-        && parsed.host_str().is_some_and(is_loopback_host)
+    matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some_and(is_loopback_host)
 }
 
 fn parse_host_header(host: &str) -> Option<&str> {
@@ -410,10 +408,7 @@ fn is_loopback_host(name: &str) -> bool {
 
 fn with_security_headers(mut resp: Response) -> Response {
     let headers = resp.headers_mut();
-    headers.insert(
-        header::X_FRAME_OPTIONS,
-        HeaderValue::from_static("DENY"),
-    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -638,8 +633,8 @@ fn snapshot_frame(poller: &QuotaPoller) -> String {
 }
 
 fn version_frame(page: &str) -> String {
-    let payload = serde_json::to_string(&json!({ "page": page }))
-        .unwrap_or_else(|_| "{}".to_string());
+    let payload =
+        serde_json::to_string(&json!({ "page": page })).unwrap_or_else(|_| "{}".to_string());
     format!("event: version\ndata: {payload}\n\n")
 }
 

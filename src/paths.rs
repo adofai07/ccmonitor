@@ -1,6 +1,6 @@
+use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, Default)]
 pub struct Env {
@@ -24,7 +24,9 @@ pub struct Env {
 impl Env {
     pub fn from_process() -> Self {
         Self {
-            home: non_empty_path_var("HOME").or_else(system_home).unwrap_or_default(),
+            home: non_empty_path_var("HOME")
+                .or_else(system_home)
+                .unwrap_or_default(),
             cwd: std::env::current_dir().unwrap_or_default(),
             xdg_cache_home: non_empty_path_var("XDG_CACHE_HOME"),
             xdg_state_home: non_empty_path_var("XDG_STATE_HOME"),
@@ -62,7 +64,9 @@ pub fn state_dir(env: &Env) -> PathBuf {
 }
 
 pub fn claude_dir(env: &Env) -> PathBuf {
-    base_or(env.claude_config_dir.as_deref(), || env.home.join(".claude"))
+    base_or(env.claude_config_dir.as_deref(), || {
+        env.home.join(".claude")
+    })
 }
 
 pub fn settled_path(path: &Path) -> PathBuf {
@@ -185,7 +189,10 @@ mod tests {
             home: PathBuf::from("/home/alice"),
             ..Env::default()
         };
-        assert_eq!(cache_dir(&base), PathBuf::from("/home/alice/.cache/ccusageviz"));
+        assert_eq!(
+            cache_dir(&base),
+            PathBuf::from("/home/alice/.cache/ccusageviz")
+        );
         assert_eq!(
             state_dir(&base),
             PathBuf::from("/home/alice/.local/state/ccusageviz")
@@ -207,7 +214,10 @@ mod tests {
             state_dir(&empty_overrides),
             PathBuf::from("/home/alice/.local/state/ccusageviz")
         );
-        assert_eq!(claude_dir(&empty_overrides), PathBuf::from("/home/alice/.claude"));
+        assert_eq!(
+            claude_dir(&empty_overrides),
+            PathBuf::from("/home/alice/.claude")
+        );
 
         let custom = Env {
             home: PathBuf::from("/home/alice"),
@@ -216,8 +226,14 @@ mod tests {
             claude_config_dir: Some(PathBuf::from("/custom/claude")),
             ..Env::default()
         };
-        assert_eq!(cache_dir(&custom), PathBuf::from("/custom/cache/ccusageviz"));
-        assert_eq!(state_dir(&custom), PathBuf::from("/custom/state/ccusageviz"));
+        assert_eq!(
+            cache_dir(&custom),
+            PathBuf::from("/custom/cache/ccusageviz")
+        );
+        assert_eq!(
+            state_dir(&custom),
+            PathBuf::from("/custom/state/ccusageviz")
+        );
         assert_eq!(claude_dir(&custom), PathBuf::from("/custom/claude"));
     }
 

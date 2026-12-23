@@ -5,9 +5,7 @@ use std::sync::Arc;
 use ccquota::credentials::{account_key, poll_account_key, redact};
 use ccquota::fit::HISTORY_CAPACITY;
 use ccquota::paths::{cache_dir, sha256_prefix, Env};
-use ccquota::poller::{
-    PollerConfig, QuotaFetcher, QuotaPoller, DEFAULT_INTERVAL_MS,
-};
+use ccquota::poller::{PollerConfig, QuotaFetcher, QuotaPoller, DEFAULT_INTERVAL_MS};
 use ccquota::statusline::report_path;
 use ccquota::types::{format_iso_ms, Report, ReportLimit, ReportLimits};
 use ccquota::usage::{normalize, PlanInfo, Quota, UsageError};
@@ -61,10 +59,16 @@ impl Sandbox {
             }
         });
 
-        write_json(&home.join(".claude.json"), &json!({ "oauthAccount": { "accountUuid": UUID_A } }));
+        write_json(
+            &home.join(".claude.json"),
+            &json!({ "oauthAccount": { "accountUuid": UUID_A } }),
+        );
         write_json(&home.join(".claude").join(".credentials.json"), &creds);
 
-        write_json(&profile_b.join(".claude.json"), &json!({ "oauthAccount": { "accountUuid": UUID_B } }));
+        write_json(
+            &profile_b.join(".claude.json"),
+            &json!({ "oauthAccount": { "accountUuid": UUID_B } }),
+        );
         write_json(&profile_b.join(".credentials.json"), &creds);
 
         write_json(&loose, &creds);
@@ -98,7 +102,9 @@ impl Sandbox {
 }
 
 fn is_12_lower_hex(s: &str) -> bool {
-    s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 12
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[test]
@@ -107,7 +113,10 @@ fn with_no_override_poller_and_session_name_the_same_account() {
     let env = sb.base_env();
     assert_eq!(poll_account_key(&env), sb.key_a);
     assert_eq!(account_key(&env), sb.key_a);
-    assert_eq!(redact("test-token-not-a-real-one"), "test-token-n…(25 chars)");
+    assert_eq!(
+        redact("test-token-not-a-real-one"),
+        "test-token-n…(25 chars)"
+    );
 }
 
 #[test]
@@ -132,9 +141,19 @@ fn override_takes_account_of_config_beside_it_and_session_keeps_its_own() {
 fn linked_credentials_file_is_looked_up_beside_link_and_beside_target() {
     let sb = Sandbox::new();
     let other = sb.root.join("home-2");
-    let dotfiles_creds = sb.root.join("dotfiles").join("claude").join(".credentials.json");
-    write_json(&other.join(".claude.json"), &json!({ "oauthAccount": { "accountUuid": UUID_B } }));
-    write_json(&dotfiles_creds, &json!({ "claudeAiOauth": { "accessToken": "tok" } }));
+    let dotfiles_creds = sb
+        .root
+        .join("dotfiles")
+        .join("claude")
+        .join(".credentials.json");
+    write_json(
+        &other.join(".claude.json"),
+        &json!({ "oauthAccount": { "accountUuid": UUID_B } }),
+    );
+    write_json(
+        &dotfiles_creds,
+        &json!({ "claudeAiOauth": { "accessToken": "tok" } }),
+    );
     fs::create_dir_all(other.join(".claude")).unwrap();
     let linked = other.join(".claude").join(".credentials.json");
     std::os::unix::fs::symlink(&dotfiles_creds, &linked).unwrap();

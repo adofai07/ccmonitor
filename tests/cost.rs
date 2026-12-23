@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{Local, TimeZone};
 use ccquota::cost::{CostBridge, ModelCost};
+use chrono::{Local, TimeZone};
 
 fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
@@ -131,7 +131,10 @@ async fn caches_for_five_minutes_deduplicates_single_flight_and_serves_stale_whi
     assert!(!r1.stale);
     assert_eq!(r1, r2);
     assert_eq!(
-        std::fs::read_to_string(&count_file).unwrap().lines().count(),
+        std::fs::read_to_string(&count_file)
+            .unwrap()
+            .lines()
+            .count(),
         1
     );
 
@@ -139,7 +142,10 @@ async fn caches_for_five_minutes_deduplicates_single_flight_and_serves_stale_whi
     assert!(!fresh.stale);
     assert_eq!(fresh.seven_day_total, 1.25);
     assert_eq!(
-        std::fs::read_to_string(&count_file).unwrap().lines().count(),
+        std::fs::read_to_string(&count_file)
+            .unwrap()
+            .lines()
+            .count(),
         1
     );
 
@@ -168,7 +174,10 @@ async fn caches_for_five_minutes_deduplicates_single_flight_and_serves_stale_whi
     assert_eq!(stale2.seven_day_total, 1.25);
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(
-        std::fs::read_to_string(&count_file).unwrap().lines().count(),
+        std::fs::read_to_string(&count_file)
+            .unwrap()
+            .lines()
+            .count(),
         2
     );
 
@@ -224,8 +233,7 @@ async fn classifies_enoccusage_etimeout_eparse_eccusage_and_output_cap() {
         "early-close-ccusage",
         "printf '{\"daily\":[]}'\nexec 1>&-\nsleep 10",
     );
-    let early_close =
-        CostBridge::new(&early_close_script).with_timeout(Duration::from_millis(120));
+    let early_close = CostBridge::new(&early_close_script).with_timeout(Duration::from_millis(120));
     let r_early_close = early_close.get_cost().await;
     assert!(r_early_close.stale);
     assert_eq!(
@@ -252,7 +260,10 @@ async fn classifies_enoccusage_etimeout_eparse_eccusage_and_output_cap() {
     assert!(r_fail.stale);
     let err = r_fail.error.expect("ECCUSAGE error");
     assert_eq!(err.code, "ECCUSAGE");
-    assert_eq!(err.message, "ccusage exited with an error. See the ccquota log.");
+    assert_eq!(
+        err.message,
+        "ccusage exited with an error. See the ccquota log."
+    );
     assert!(!err.message.contains("secret_operator"));
 
     let flood_script = write_script(tmp.path(), "flood-ccusage", "head -c 4096 /dev/zero");

@@ -115,7 +115,10 @@ fn read_credentials_with(
             if !is_macos || has_override {
                 return Err(CredentialsError {
                     code: "ENOCREDS",
-                    message: format!("No credentials at {}. Run `claude` and sign in.", path.display()),
+                    message: format!(
+                        "No credentials at {}. Run `claude` and sign in.",
+                        path.display()
+                    ),
                 });
             }
             let bytes = read_keychain(env, security_bin, KEYCHAIN_TIMEOUT)?;
@@ -225,15 +228,10 @@ fn parse_credentials(bytes: &[u8], source: &str) -> Result<Credentials, Credenti
         })?
         .to_string();
 
-    let expires_at = oauth
-        .and_then(|o| o.get("expiresAt"))
-        .and_then(|v| {
-            v.as_i64().or_else(|| {
-                v.as_f64()
-                    .filter(|n| n.is_finite())
-                    .map(|n| n as i64)
-            })
-        });
+    let expires_at = oauth.and_then(|o| o.get("expiresAt")).and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))
+    });
     let subscription_type = oauth
         .and_then(|o| o.get("subscriptionType"))
         .and_then(Value::as_str)
@@ -254,7 +252,8 @@ fn parse_credentials(bytes: &[u8], source: &str) -> Result<Credentials, Credenti
 fn account_beside_dir(dir: &Path) -> Option<String> {
     account_in(&dir.join(".claude.json")).or_else(|| {
         if dir.file_name() == Some(OsStr::new(".claude")) {
-            dir.parent().and_then(|parent| account_in(&parent.join(".claude.json")))
+            dir.parent()
+                .and_then(|parent| account_in(&parent.join(".claude.json")))
         } else {
             None
         }
@@ -351,7 +350,9 @@ mod tests {
         std::fs::write(&creds_file, r#"{"claudeAiOauth":{"accessToken":""}}"#).unwrap();
         let empty_tok = read_credentials(&env).unwrap_err();
         assert_eq!(empty_tok.code, "EBADCREDS");
-        assert!(empty_tok.message.ends_with("has no claudeAiOauth.accessToken."));
+        assert!(empty_tok
+            .message
+            .ends_with("has no claudeAiOauth.accessToken."));
 
         std::fs::write(
             &creds_file,

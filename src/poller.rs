@@ -12,9 +12,7 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
 use crate::credentials::{poll_account_key, read_credentials};
-use crate::fit::{
-    fit_key, FitResult, Sample, HISTORY_CAPACITY, HISTORY_KEPT, HISTORY_KEYS,
-};
+use crate::fit::{fit_key, FitResult, Sample, HISTORY_CAPACITY, HISTORY_KEPT, HISTORY_KEYS};
 use crate::paths::{cache_dir, Env};
 use crate::statusline::{read_report, report_prefix, FRESH_MS};
 use crate::types::{format_iso_ms, parse_iso_ms, public_message, PublicError, Report};
@@ -192,7 +190,10 @@ impl QuotaPoller {
         let interval_ms = if config.interval_ms > 0 {
             config.interval_ms
         } else {
-            config.env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS)
+            config
+                .env
+                .ccquota_interval_ms
+                .unwrap_or(DEFAULT_INTERVAL_MS)
         };
         let capacity = if config.capacity > 0 {
             config.capacity
@@ -630,12 +631,7 @@ fn ingest_report(
     Some(build_snapshot(st, now_ms))
 }
 
-fn arm_cover_end(
-    st: &mut PollerState,
-    weak_inner: Weak<PollerInner>,
-    report_at: i64,
-    now_ms: i64,
-) {
+fn arm_cover_end(st: &mut PollerState, weak_inner: Weak<PollerInner>, report_at: i64, now_ms: i64) {
     if let Some(prev) = st.cover_task.take() {
         prev.abort();
     }
@@ -653,7 +649,9 @@ fn arm_cover_end(
         let maybe_snap = {
             let mut st = inner.state.lock().unwrap();
             st.cover_task = None;
-            st.stale_since.as_ref().map(|_| build_snapshot(&st, wake_now))
+            st.stale_since
+                .as_ref()
+                .map(|_| build_snapshot(&st, wake_now))
         };
         if let Some(snap) = maybe_snap {
             let _ = inner.tx.send(PollerEvent::Update(snap));
@@ -887,10 +885,7 @@ fn history_since(kept: &[Sample], span_ms: i64, now_ms: i64) -> Vec<Sample> {
 }
 
 fn kept_from(kept: &[Sample], now_ms: i64) -> Option<i64> {
-    kept.iter()
-        .filter(|s| s.t <= now_ms)
-        .map(|s| s.t)
-        .min()
+    kept.iter().filter(|s| s.t <= now_ms).map(|s| s.t).min()
 }
 
 fn tail_samples(kept: &[Sample], capacity: usize) -> Vec<Sample> {
@@ -919,11 +914,8 @@ fn load_history(path: &Path, max_kept: usize) -> Vec<Sample> {
         let Some(arr) = val.get("p").and_then(Value::as_array) else {
             continue;
         };
-        let p = [0usize, 1, 2].map(|i| {
-            arr.get(i)
-                .and_then(Value::as_f64)
-                .filter(|n| n.is_finite())
-        });
+        let p =
+            [0usize, 1, 2].map(|i| arr.get(i).and_then(Value::as_f64).filter(|n| n.is_finite()));
         samples.push(Sample { t, p });
     }
 
@@ -988,20 +980,17 @@ fn load_penalty(path: &Path, now_ms: i64) -> SavedPenalty {
         .filter(|n| n.is_finite() && *n > 0.0)
         .map(|n| n.floor() as u32)
         .unwrap_or(0);
-    let error = obj
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|err_obj| {
-            let code = err_obj
-                .get("code")
-                .and_then(Value::as_str)
-                .filter(|c| !c.is_empty())
-                .unwrap_or("EUNKNOWN");
-            PublicError {
-                code: code.to_string(),
-                message: public_message(code).to_string(),
-            }
-        });
+    let error = obj.get("error").and_then(Value::as_object).map(|err_obj| {
+        let code = err_obj
+            .get("code")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .unwrap_or("EUNKNOWN");
+        PublicError {
+            code: code.to_string(),
+            message: public_message(code).to_string(),
+        }
+    });
     let since = json_finite_i64(obj.get("since"));
 
     SavedPenalty {
@@ -1012,13 +1001,7 @@ fn load_penalty(path: &Path, now_ms: i64) -> SavedPenalty {
     }
 }
 
-fn save_penalty(
-    path: &Path,
-    until: i64,
-    failures: u32,
-    error: &PublicError,
-    since_ms: i64,
-) {
+fn save_penalty(path: &Path, until: i64, failures: u32, error: &PublicError, since_ms: i64) {
     let payload = serde_json::json!({
         "until": until,
         "failures": failures,

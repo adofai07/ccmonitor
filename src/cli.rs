@@ -15,9 +15,7 @@ use crate::poller::{
     HttpQuotaFetcher, PollerConfig, PollerEvent, QuotaPoller, QuotaSnapshot, DEFAULT_INTERVAL_MS,
 };
 use crate::server::{self, ServerConfig};
-use crate::statusline::{
-    ensure_status_line, run_statusline, EnsureResult, StatusLineOutcome,
-};
+use crate::statusline::{ensure_status_line, run_statusline, EnsureResult, StatusLineOutcome};
 use crate::usage::{get_quota, LimitReading, LimitState};
 
 const DEFAULT_PORT: u16 = 8787;
@@ -356,8 +354,7 @@ fn resolve_ccusage_bin(env: &Env) -> PathBuf {
 #[cfg(unix)]
 fn is_executable_file(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
 }
 
 #[cfg(not(unix))]
@@ -388,7 +385,10 @@ fn io_error_code(err: &io::Error) -> &'static str {
 }
 
 fn is_statusline_quiet(outcome: StatusLineOutcome) -> bool {
-    matches!(outcome, StatusLineOutcome::Off | StatusLineOutcome::NoClaude)
+    matches!(
+        outcome,
+        StatusLineOutcome::Off | StatusLineOutcome::NoClaude
+    )
 }
 
 fn is_statusline_set(outcome: StatusLineOutcome) -> bool {

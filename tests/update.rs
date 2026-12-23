@@ -28,13 +28,24 @@ impl RepoHarness {
         let there = tmp.path().join("there");
         let here = tmp.path().join("here");
 
-        run_git_sync(tmp.path(), &gitconfig, &["init", "-q", "--bare", origin.to_str().unwrap()]);
-        run_git_sync(tmp.path(), &gitconfig, &["init", "-q", there.to_str().unwrap()]);
+        run_git_sync(
+            tmp.path(),
+            &gitconfig,
+            &["init", "-q", "--bare", origin.to_str().unwrap()],
+        );
+        run_git_sync(
+            tmp.path(),
+            &gitconfig,
+            &["init", "-q", there.to_str().unwrap()],
+        );
 
         put_files(
             &there,
             &[
-                ("Cargo.toml", "[package]\nname = \"ccusageviz\"\nversion = \"0.1.0\"\n"),
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"ccusageviz\"\nversion = \"0.1.0\"\n",
+                ),
                 ("Cargo.lock", "# lock v1\n"),
                 ("src/lib.rs", "pub const A: i32 = 1;\n"),
                 ("public/index.html", "<p>one</p>\n"),
@@ -53,7 +64,12 @@ impl RepoHarness {
         run_git_sync(
             tmp.path(),
             &gitconfig,
-            &["clone", "-q", origin.to_str().unwrap(), here.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                here.to_str().unwrap(),
+            ],
         );
 
         // fast_forward spawns git without GIT_CONFIG_GLOBAL, so configure identity in .git/config.
@@ -181,7 +197,10 @@ async fn clean_checkout_behind_upstream_fast_forwards_and_then_reports_current()
 async fn uncommitted_changes_and_conflicting_untracked_files_are_never_overwritten() {
     let r = RepoHarness::new();
     let from = r.head();
-    put_files(&r.here, &[("src/lib.rs", "pub const A: i32 = 2; // mine\n")]);
+    put_files(
+        &r.here,
+        &[("src/lib.rs", "pub const A: i32 = 2; // mine\n")],
+    );
     r.upstream(&[("public/index.html", "<p>two</p>\n")]);
 
     assert_eq!(
@@ -317,32 +336,28 @@ async fn follow_fetches_notifies_on_version_deduplicates_standing_logs_and_rejec
 
     let plain = tempfile::tempdir().unwrap();
     let noop_log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|_| {});
-    assert!(
-        follow(
-            UpdateConfig {
-                root: plain.path().to_path_buf(),
-                fetch_ms: 0,
-                check_ms: 40,
-            },
-            |_, _| {},
-            Arc::clone(&noop_log),
-        )
-        .await
-        .is_none()
-    );
-    assert!(
-        follow(
-            UpdateConfig {
-                root: r.here.join("src"),
-                fetch_ms: 0,
-                check_ms: 40,
-            },
-            |_, _| {},
-            Arc::clone(&noop_log),
-        )
-        .await
-        .is_none()
-    );
+    assert!(follow(
+        UpdateConfig {
+            root: plain.path().to_path_buf(),
+            fetch_ms: 0,
+            check_ms: 40,
+        },
+        |_, _| {},
+        Arc::clone(&noop_log),
+    )
+    .await
+    .is_none());
+    assert!(follow(
+        UpdateConfig {
+            root: r.here.join("src"),
+            fetch_ms: 0,
+            check_ms: 40,
+        },
+        |_, _| {},
+        Arc::clone(&noop_log),
+    )
+    .await
+    .is_none());
 
     let seen_cb = Arc::clone(&seen);
     let lines_cb = Arc::clone(&lines);
@@ -390,13 +405,7 @@ async fn follow_fetches_notifies_on_version_deduplicates_standing_logs_and_rejec
 
     r.push(&[("README.md", "theirs\n")]);
     wait_until(
-        || {
-            lines
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|l| l.contains("diverged"))
-        },
+        || lines.lock().unwrap().iter().any(|l| l.contains("diverged")),
         "diverged log",
     )
     .await;
@@ -404,7 +413,10 @@ async fn follow_fetches_notifies_on_version_deduplicates_standing_logs_and_rejec
     r.git_here(&["pull", "-q", "--no-rebase", "--no-edit"]);
     r.git_here(&["push", "-q"]);
 
-    put_files(&r.here, &[("src/lib.rs", "pub const A: i32 = 4; // dirty\n")]);
+    put_files(
+        &r.here,
+        &[("src/lib.rs", "pub const A: i32 = 4; // dirty\n")],
+    );
     r.push(&[("README.md", "two\n")]);
     wait_until(
         || {

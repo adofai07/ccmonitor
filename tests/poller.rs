@@ -240,7 +240,10 @@ async fn backoff_file_clamps_until_sanitizes_errors_and_clears_on_recovery() {
     assert!(snap.stale);
     let last_err = snap.last_error.unwrap();
     assert_eq!(last_err.code, "ENOCREDS");
-    assert_eq!(last_err.message, "Credentials file is missing or unreadable.");
+    assert_eq!(
+        last_err.message,
+        "Credentials file is missing or unreadable."
+    );
 
     let short_backoff = json!({
         "until": now_ms() + 80,
@@ -314,7 +317,10 @@ fn history_jsonl_compacts_to_14400_skips_corrupt_lines_and_shapes_span_fields() 
     assert_eq!(compacted_poller.history(t_now).samples.len(), 360);
     let full_span = compacted_poller.history_span(100_000_000.0, t_now);
     assert_eq!(full_span.samples.len(), 14_400);
-    assert_eq!(full_span.span.unwrap().kept_from, Some(base_t + 100 * 1_000));
+    assert_eq!(
+        full_span.span.unwrap().kept_from,
+        Some(base_t + 100 * 1_000)
+    );
 
     let on_disk_lines = fs::read_to_string(&history_file)
         .unwrap()
@@ -395,7 +401,10 @@ async fn statusline_reports_stand_in_for_polls_clamp_stale_on_cover_end_and_swee
     fs::write(&active_report_path, serde_json::to_vec(&rep_1).unwrap()).unwrap();
 
     poller.check_report(t1);
-    assert!(!old_report_path.exists(), "8-day report sweep must remove ancient report");
+    assert!(
+        !old_report_path.exists(),
+        "8-day report sweep must remove ancient report"
+    );
 
     let snap = poller.snapshot(t1);
     assert_eq!(snap.source.as_deref(), Some("statusline"));
@@ -467,10 +476,7 @@ async fn statusline_reports_stand_in_for_polls_clamp_stale_on_cover_end_and_swee
 
     assert!(expired_snap.stale);
     assert_eq!(expired_snap.stale_since, Some(expected_stale_since));
-    assert_eq!(
-        expired_snap.last_error.unwrap().code,
-        "ENET"
-    );
+    assert_eq!(expired_snap.last_error.unwrap().code, "ENET");
 }
 
 #[tokio::test]
@@ -507,7 +513,10 @@ async fn follow_account_switches_history_between_ticks_and_mid_fetch() {
 
     poller.tick_once().await;
     assert_eq!(poller.account(), key_a);
-    assert_eq!(poller.snapshot(now_ms()).quota.limits[1].percent, Some(75.0));
+    assert_eq!(
+        poller.snapshot(now_ms()).quota.limits[1].percent,
+        Some(75.0)
+    );
 
     fs::write(
         &claude_json,
@@ -582,7 +591,8 @@ async fn eauth_retries_once_and_non_eauth_errors_sanitize_public_message() {
             nocreds_c.fetch_add(1, Ordering::SeqCst);
             Err(UsageError {
                 code: "ENOCREDS",
-                message: "No credentials at /Users/secret-home/.claude/.credentials.json".to_string(),
+                message: "No credentials at /Users/secret-home/.claude/.credentials.json"
+                    .to_string(),
                 status: None,
                 retry_after_seconds: None,
             })
@@ -603,7 +613,10 @@ async fn eauth_retries_once_and_non_eauth_errors_sanitize_public_message() {
             assert!(detail.contains("/Users/secret-home/"));
             let pub_err = snapshot.last_error.unwrap();
             assert_eq!(pub_err.code, "ENOCREDS");
-            assert_eq!(pub_err.message, "Credentials file is missing or unreadable.");
+            assert_eq!(
+                pub_err.message,
+                "Credentials file is missing or unreadable."
+            );
             assert!(!pub_err.message.contains("secret-home"));
         }
         PollerEvent::Update(_) => panic!("expected PollerEvent::Error"),

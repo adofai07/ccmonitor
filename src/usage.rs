@@ -177,12 +177,7 @@ pub fn seconds_until(iso: Option<&str>, now_ms: i64) -> Option<i64> {
     Some((reset_ms.saturating_sub(now_ms).saturating_add(500)) / 1_000)
 }
 
-pub fn normalize(
-    raw: Option<&Value>,
-    plan: PlanInfo,
-    include_raw: bool,
-    now_ms: i64,
-) -> Quota {
+pub fn normalize(raw: Option<&Value>, plan: PlanInfo, include_raw: bool, now_ms: i64) -> Quota {
     let entries = raw
         .and_then(|r| r.get("limits"))
         .and_then(Value::as_array)
@@ -221,9 +216,7 @@ pub fn empty_quota(include_raw: bool, now_ms: i64) -> Quota {
 }
 
 pub fn with_report(quota: Option<&Quota>, report: &Report, now_ms: i64) -> Quota {
-    let base = quota
-        .cloned()
-        .unwrap_or_else(|| empty_quota(false, now_ms));
+    let base = quota.cloned().unwrap_or_else(|| empty_quota(false, now_ms));
     let base_at = snapshot_at(quota, now_ms);
     let report_is_newer = base_at.is_none_or(|b| report.at >= b);
     let rate_tier = base.plan.rate_limit_tier.as_deref();
@@ -255,7 +248,10 @@ pub fn report_conflicts(quota: Option<&Quota>, report: &Report, now_ms: i64) -> 
         let Some(r) = report_limit_for(&report.limits, &limit.key) else {
             return false;
         };
-        if r.fell == Some(true) || !r.percent.is_finite() || is_expired(r.resets_at.as_deref(), now_ms) {
+        if r.fell == Some(true)
+            || !r.percent.is_finite()
+            || is_expired(r.resets_at.as_deref(), now_ms)
+        {
             return false;
         }
         let Some(limit_pct) = limit.percent.filter(|p| p.is_finite()) else {
@@ -427,7 +423,11 @@ fn build_limit(
     let resets_at = top
         .and_then(|t| t.get("resets_at"))
         .and_then(Value::as_str)
-        .or_else(|| entry.and_then(|e| e.get("resets_at")).and_then(Value::as_str))
+        .or_else(|| {
+            entry
+                .and_then(|e| e.get("resets_at"))
+                .and_then(Value::as_str)
+        })
         .map(str::to_owned);
     let is_active = entry
         .and_then(|e| e.get("is_active"))
@@ -692,7 +692,9 @@ fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<f64> {
     if raw.is_empty() {
         return None;
     }
-    raw.parse::<f64>().ok().filter(|n| n.is_finite() && *n > 0.0)
+    raw.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n > 0.0)
 }
 
 fn network_message(err: &reqwest::Error) -> String {
@@ -719,9 +721,7 @@ fn network_message(err: &reqwest::Error) -> String {
     if is_tls_failure(&joined) {
         return "TLS verification failed — a proxy may be intercepting HTTPS.".to_string();
     }
-    if has_conn_fail
-        || joined.contains("connection refused")
-        || joined.contains("connection reset")
+    if has_conn_fail || joined.contains("connection refused") || joined.contains("connection reset")
     {
         return "Connection to api.anthropic.com failed.".to_string();
     }

@@ -315,9 +315,7 @@ fn cache_control_for(rel_path: &str) -> Option<&'static str> {
     {
         "woff2" => Some("max-age=86400"),
         "glb" | "webp" => Some("max-age=31536000, immutable"),
-        _ if rel_path == "weather/manifest.json" || rel_path == "weather/wx.js" => {
-            Some("no-cache")
-        }
+        _ if rel_path == "weather/manifest.json" || rel_path == "weather/wx.js" => Some("no-cache"),
         _ => None,
     }
 }
@@ -512,7 +510,10 @@ mod tests {
         assert_eq!(wx.cache_control, Some("no-cache"));
 
         let manifest_resp = store.get("/weather/manifest.json").unwrap();
-        assert_eq!(manifest_resp.content_type, "application/json; charset=utf-8");
+        assert_eq!(
+            manifest_resp.content_type,
+            "application/json; charset=utf-8"
+        );
         assert_eq!(manifest_resp.cache_control, Some("no-cache"));
         let parsed: serde_json::Value = serde_json::from_slice(&manifest_resp.bytes).unwrap();
         let first_file = parsed["files"]

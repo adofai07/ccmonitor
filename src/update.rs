@@ -311,9 +311,9 @@ fn describe_outcome(outcome: &FastForwardOutcome) -> Option<String> {
             "{upstream} has {}; not pulled while this checkout has uncommitted changes",
             commits_phrase(*count)
         )),
-        FastForwardOutcome::Diverged { upstream } => {
-            Some(format!("this branch and {upstream} have diverged; not pulled"))
-        }
+        FastForwardOutcome::Diverged { upstream } => Some(format!(
+            "this branch and {upstream} have diverged; not pulled"
+        )),
         FastForwardOutcome::Failed {
             upstream, detail, ..
         } => Some(format!("could not pull {upstream}: {detail}")),
@@ -648,10 +648,7 @@ async fn join_or_abort(mut task: JoinHandle<String>) -> String {
     }
 }
 
-async fn read_capped_string<R: tokio::io::AsyncRead + Unpin>(
-    mut reader: R,
-    cap: usize,
-) -> String {
+async fn read_capped_string<R: tokio::io::AsyncRead + Unpin>(mut reader: R, cap: usize) -> String {
     let mut kept = Vec::new();
     let mut buf = [0u8; 8 * 1024];
     loop {
