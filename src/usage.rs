@@ -17,8 +17,8 @@ const SAME_WINDOW_MS: i64 = 30 * 60_000;
 const WARNING_FLOOR_PERCENT: f64 = 70.0;
 const EXHAUSTED_PERCENT: f64 = 100.0;
 
-const SESSION_WINDOW_SECONDS: u64 = 18_000;
-const WEEKLY_WINDOW_SECONDS: u64 = 604_800;
+pub(crate) const SESSION_WINDOW_SECONDS: u64 = 18_000;
+pub(crate) const WEEKLY_WINDOW_SECONDS: u64 = 604_800;
 
 const SESSION_PACE: [(f64, f64); 1] = [(90.0, 0.72)];
 const WEEKLY_PACE: [(f64, f64); 3] = [(75.0, 0.6), (50.0, 0.35), (25.0, 0.15)];
@@ -573,7 +573,7 @@ fn merge_held_limit(
     }
 }
 
-fn resolve_thresholds(rate_limit_tier: Option<&str>) -> ResolvedThresholds {
+pub(crate) fn resolve_thresholds(rate_limit_tier: Option<&str>) -> ResolvedThresholds {
     ResolvedThresholds {
         warning_floor_percent: WARNING_FLOOR_PERCENT,
         exhausted_percent: EXHAUSTED_PERCENT,
@@ -607,6 +607,29 @@ fn compute_state(
     rate_limit_tier: Option<&str>,
     now_ms: i64,
 ) -> LimitState {
+    let window_seconds = match key {
+        "session" => SESSION_WINDOW_SECONDS,
+        "weekly" | "fable" | "claude_gpt" => WEEKLY_WINDOW_SECONDS,
+        _ => 0,
+    };
+    compute_state_for_window(
+        key,
+        window_seconds,
+        percent,
+        resets_at,
+        rate_limit_tier,
+        now_ms,
+    )
+}
+
+pub(crate) fn compute_state_for_window(
+    key: &str,
+    window_seconds: u64,
+    percent: Option<f64>,
+    resets_at: Option<&str>,
+    rate_limit_tier: Option<&str>,
+    now_ms: i64,
+) -> LimitState {
     let Some(pct) = percent.filter(|p| p.is_finite()) else {
         return LimitState::Unknown;
     };
@@ -620,12 +643,28 @@ fn compute_state(
         return LimitState::Normal;
     }
 
-    let (window_seconds, pace): (u64, &[(f64, f64)]) = match key {
-        "session" => (SESSION_WINDOW_SECONDS, &SESSION_PACE),
-        "weekly" | "fable" => (WEEKLY_WINDOW_SECONDS, &WEEKLY_PACE),
-        _ => return LimitState::Normal,
+    let (eff_window, pace): (u64, &[(f64, f64)]) = if key == "session" {
+        (
+            if window_seconds > 0 {
+                window_seconds
+            } else {
+                SESSION_WINDOW_SECONDS
+            },
+            &SESSION_PACE,
+        )
+    } else if matches!(key, "weekly" | "fable" | "claude_gpt") || window_seconds >= 86_400 {
+        (
+            if window_seconds > 0 {
+                window_seconds
+            } else {
+                WEEKLY_WINDOW_SECONDS
+            },
+            &WEEKLY_PACE,
+        )
+    } else {
+        return LimitState::Normal;
     };
-    let Some(elapsed) = elapsed_fraction(resets_at, window_seconds, now_ms) else {
+    let Some(elapsed) = elapsed_fraction(resets_at, eff_window, now_ms) else {
         return LimitState::Normal;
     };
     let ahead = pace

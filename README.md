@@ -1,12 +1,27 @@
 # ccusageviz
 
-Live view of your Claude Code **subscription quota** — how much of the session, weekly and
-Fable limits you have burned — served over HTTP and SSE on localhost.
+Live view of your AI coding **subscription quota** — supporting **Claude Code**, **Antigravity (`agy`)**,
+and **Codex** — served over HTTP and SSE on localhost with live backend switching in the dashboard UI.
 
 This is quota, not spend. `ccusage` and friends read the local JSONL transcripts and price
 the tokens at API list rates; that number is useful but it is *not* what your subscription
 meters against, and it cannot tell you how close you are to being cut off. Only the server
 knows that, and it will tell you if you ask it.
+
+## Backends (`claude`, `agy`, `codex`)
+
+`ccquota` supports three backends, switchable live in the dashboard header/Settings panel or
+selected on the CLI with `--backend <claude|agy|codex>` (or `CCQUOTA_BACKEND`):
+
+| backend | quota source | 7-day limits shown in dashboard | cost strip (`ccusage`) |
+| --- | --- | --- | --- |
+| `claude` (default) | Anthropic OAuth usage endpoint + Claude Code status line | Current week (all models) | `ccusage claude daily --json --breakdown` |
+| `agy` (Antigravity) | `agy usage --json` subprocess | Current week (Gemini) + Current week (Claude & GPT) | not tracked by `ccusage` (`EUNSUPPORTED`) |
+| `codex` | `codex app-server --stdio` JSON-RPC (`account/rateLimits/read`), with `$CODEX_HOME/sessions/**/rollout-*.jsonl` fallback | Current week (Codex) | `ccusage codex daily --json` |
+
+The dashboard displays **only the 7-day weekly limit(s)** for each backend (no 5-hour session rings).
+Each backend keeps its own poller, rate-limit backoff, request floor, and 14,400-sample JSONL history
+cache; non-default backends start lazily on first request.
 
 ## Where the number comes from
 
@@ -74,14 +89,16 @@ shows `EAUTH`. It recovers by itself within milliseconds of your next prompt. Tr
 ## Run
 
 ```sh
-cargo build --release                 # builds ./target/release/ccquota (embeds public/ for standalone use)
-./target/release/ccquota json         # one-shot JSON
-./target/release/ccquota watch        # one line per reading (follows a running serve over SSE if up)
-./target/release/ccquota serve        # http://127.0.0.1:8787
-./target/release/ccquota statusline   # Claude Code's status line (see below); reads JSON on stdin
-cargo install --path .                # optional: install standalone `ccquota` into ~/.cargo/bin
-cargo test                            # Rust backend, fit, credentials, statusline, poller, update, server & CLI tests
-npm test                              # Weather theme place table, cove asset integrity, and wx.js build checks
+cargo build --release                      # builds ./target/release/ccquota (embeds public/ for standalone use)
+./target/release/ccquota json              # one-shot JSON (default backend: claude)
+./target/release/ccquota json --backend agy
+./target/release/ccquota watch             # one line per reading (follows a running serve over SSE if up)
+./target/release/ccquota serve             # http://127.0.0.1:8787 (all 3 backends switchable in the UI)
+./target/release/ccquota serve --backend agy  # start with Antigravity as the default backend
+./target/release/ccquota statusline        # Claude Code's status line (see below); reads JSON on stdin
+cargo install --path .                     # optional: install standalone `ccquota` into ~/.cargo/bin
+cargo test                                 # Rust backend, providers, fit, credentials, statusline, poller, update, server & CLI tests
+npm test                                   # Weather theme place table, cove asset integrity, and wx.js build checks
 ```
 
 Built with Rust (stable `cargo`/`rustc`); Node >= 20 is used only for the frontend build tools
@@ -91,7 +108,10 @@ beside it, the `--release` binary serves the embedded allowlisted `public/` asse
 The tests run against synthetic readings in a temporary home and cache, so they never touch your
 own.
 
-Environment: `PORT` (default 8787), `CLAUDE_CONFIG_DIR` (Claude Code's config directory: its
+Environment: `PORT` (default 8787), `CCQUOTA_BACKEND` (default backend: `claude`, `agy`, or
+`codex`), `CCQUOTA_AGY_BIN` / `CCQUOTA_CODEX_BIN` (override paths to `agy` / `codex` binaries),
+`CODEX_HOME` (Codex config/sessions dir, default `~/.codex`), `ANTIGRAVITY_APP_DATA_DIR`
+(Antigravity app data dir, default `~/.gemini/antigravity-cli`), `CLAUDE_CONFIG_DIR` (Claude Code's config directory: its
 credentials, and the `settings.json` the status line is set in), `CCQUOTA_CREDENTIALS_PATH`,
 `CCQUOTA_PUBLIC_DIR` (serve static assets from this disk directory unconditionally, never falling
 back to embedded assets), `XDG_CACHE_HOME` (the history and the status line's reports, default
@@ -335,7 +355,14 @@ burst acceptable to the endpoint.
 
 ## API
 
-`GET /api/quota` — always 200, always this shape, even when stale or empty.
+`GET /api/backends` — returns the server's default backend and all available backends:
+`{"default":"claude","backends":[{"id":"claude","label":"Claude"},{"id":"agy","label":"Antigravity"},{"id":"codex","label":"Codex"}]}`.
+
+`/api/quota`, `/api/stream`, `/api/history`, and `/api/cost` all accept an optional
+`?backend=claude|agy|codex` query parameter (defaulting to the server's configured default
+backend; unknown values return `400 {"error":"bad backend"}`).
+
+`GET /api/quota` — always 200 (for a valid backend), always this shape, even when stale or empty.
 
 ```json
 {
@@ -648,12 +675,13 @@ A ring reading 9% is still in trouble if only 3% of the window has gone.
 ```
 Cargo.toml           root Rust crate (`ccusageviz`, binary & library `ccquota`)
 src/main.rs          binary entry point (`cli::run`)
-src/lib.rs           12-module crate root
-src/cli.rs           json | watch | serve | statusline (sync fast-path for help & statusline)
-src/paths.rs         Env snapshot, direct XDG cache/state & Claude Code directories, SHA-256 prefix
-src/types.rs         shared wire types, public error sanitization, millisecond ISO-8601 helpers
+src/lib.rs           13-module crate root
+src/cli.rs           json | watch | serve | statusline with --backend selection (sync fast-path for help & statusline)
+src/paths.rs         Env snapshot, direct XDG cache/state & backend directories, binary lookup, SHA-256 prefix
+src/types.rs         Backend enum, shared wire types, per-backend error sanitization, millisecond ISO-8601 helpers
 src/credentials.rs   read-only OAuth credentials & macOS Keychain fallback, token redaction, account keys
 src/usage.rs         OAuth fetch, normalize, thresholds, status-line & held-reading merge, typed errors
+src/providers.rs     Antigravity (`agy usage --json`) and Codex (`app-server` JSON-RPC + rollout fallback) fetchers
 src/fit.rs           exact DP BIC burn-rate segmentation, deadband & cap ETA projection
 src/statusline.rs    Claude Code status line hook & symlink-safe CAS settings.json installer
 src/poller.rs        interval + jitter + shared floor/backoff + 14,400-sample JSONL history + report watcher

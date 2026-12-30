@@ -11,9 +11,12 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::types::{format_iso_ms, public_message, PublicError};
+use crate::types::{
+    format_iso_ms, public_message, public_message_for_backend, Backend, PublicError,
+};
 
-const ARGS: [&str; 4] = ["claude", "daily", "--json", "--breakdown"];
+const CLAUDE_ARGS: [&str; 4] = ["claude", "daily", "--json", "--breakdown"];
+const CODEX_ARGS: [&str; 3] = ["codex", "daily", "--json"];
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 const DEFAULT_MAX_BUFFER: usize = 32 * 1024 * 1024;
 const TTL_MS: i64 = 300_000;
@@ -52,6 +55,7 @@ struct BridgeState {
 
 struct BridgeInner {
     bin: OsString,
+    backend: Backend,
     timeout: Duration,
     max_buffer: usize,
     state: Mutex<BridgeState>,
@@ -63,9 +67,14 @@ pub struct CostBridge {
 
 impl CostBridge {
     pub fn new(bin: impl Into<OsString>) -> Self {
+        Self::for_backend(bin, Backend::Claude)
+    }
+
+    pub fn for_backend(bin: impl Into<OsString>, backend: Backend) -> Self {
         Self {
             inner: Arc::new(BridgeInner {
                 bin: bin.into(),
+                backend,
                 timeout: DEFAULT_TIMEOUT,
                 max_buffer: DEFAULT_MAX_BUFFER,
                 state: Mutex::new(BridgeState {
@@ -83,6 +92,7 @@ impl CostBridge {
         Self {
             inner: Arc::new(BridgeInner {
                 bin: self.inner.bin.clone(),
+                backend: self.inner.backend,
                 timeout,
                 max_buffer: self.inner.max_buffer,
                 state: Mutex::new(BridgeState {
@@ -100,6 +110,7 @@ impl CostBridge {
         Self {
             inner: Arc::new(BridgeInner {
                 bin: self.inner.bin.clone(),
+                backend: self.inner.backend,
                 timeout: self.inner.timeout,
                 max_buffer,
                 state: Mutex::new(BridgeState {
@@ -123,6 +134,18 @@ impl CostBridge {
 
     async fn get_cost_internal(&self, now_override: Option<i64>) -> CostPayload {
         let check_ms = now_override.unwrap_or_else(current_epoch_ms);
+        if self.inner.backend == Backend::Agy {
+            return CostPayload {
+                fetched_at: format_iso_ms(check_ms),
+                seven_day_total: 0.0,
+                models: Vec::new(),
+                stale: false,
+                error: Some(PublicError {
+                    code: "EUNSUPPORTED".to_string(),
+                    message: public_message_for_backend(Backend::Agy, "EUNSUPPORTED").to_string(),
+                }),
+            };
+        }
         let mut rx = {
             let mut state = self.inner.state.lock().unwrap();
             if let Some(ref cached) = state.cached {
@@ -284,8 +307,14 @@ async fn execute_ccusage(inner: &BridgeInner, mut cancel_rx: watch::Receiver<boo
         return RunOutcome::Stopped;
     }
 
+    let args: &[&str] = match inner.backend {
+        Backend::Claude => &CLAUDE_ARGS,
+        Backend::Codex => &CODEX_ARGS,
+        Backend::Agy => return RunOutcome::Stopped,
+    };
+
     let mut cmd = Command::new(&inner.bin);
-    cmd.args(ARGS)
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -520,17 +549,50 @@ fn summarize(json: &serde_json::Value, now_ms: i64) -> CostPayload {
             if date < since.as_str() {
                 continue;
             }
-            total += finite_number(day.get("totalCost"));
+            let day_cost = finite_number(day.get("totalCost").or_else(|| day.get("costUSD")));
+            total += day_cost;
             if let Some(models) = day.get("modelBreakdowns").and_then(|v| v.as_array()) {
                 for model in models {
                     let Some(name) = model.get("modelName").and_then(|v| v.as_str()) else {
                         continue;
                     };
-                    let cost = finite_number(model.get("cost"));
-                    if let Some(existing) = by_model.iter_mut().find(|(n, _)| n == name) {
-                        existing.1 += cost;
+                    let cost = finite_number(model.get("cost").or_else(|| model.get("costUSD")));
+                    add_model_cost(&mut by_model, name, cost);
+                }
+            } else if let Some(models_obj) = day.get("models").and_then(|v| v.as_object()) {
+                let mut explicit_any = false;
+                let mut weights: Vec<(&str, f64)> = Vec::with_capacity(models_obj.len());
+                for (name, stats) in models_obj {
+                    let explicit = stats
+                        .get("cost")
+                        .or_else(|| stats.get("costUSD"))
+                        .and_then(|v| v.as_f64())
+                        .filter(|v| v.is_finite());
+                    if let Some(cost) = explicit {
+                        explicit_any = true;
+                        add_model_cost(&mut by_model, name, cost);
                     } else {
-                        by_model.push((name.to_string(), cost));
+                        let tokens = finite_number(stats.get("totalTokens")).max(
+                            finite_number(stats.get("inputTokens"))
+                                + finite_number(stats.get("outputTokens")),
+                        );
+                        weights.push((name.as_str(), tokens));
+                    }
+                }
+                if !explicit_any && !weights.is_empty() && day_cost > 0.0 {
+                    let total_weight: f64 = weights.iter().map(|(_, w)| *w).sum();
+                    let denom = if total_weight > 0.0 {
+                        total_weight
+                    } else {
+                        weights.len() as f64
+                    };
+                    for (name, w) in weights {
+                        let share = if total_weight > 0.0 {
+                            w / denom
+                        } else {
+                            1.0 / denom
+                        };
+                        add_model_cost(&mut by_model, name, day_cost * share);
                     }
                 }
             }
@@ -552,6 +614,14 @@ fn summarize(json: &serde_json::Value, now_ms: i64) -> CostPayload {
         models,
         stale: false,
         error: None,
+    }
+}
+
+fn add_model_cost(by_model: &mut Vec<(String, f64)>, name: &str, cost: f64) {
+    if let Some(existing) = by_model.iter_mut().find(|(n, _)| n == name) {
+        existing.1 += cost;
+    } else {
+        by_model.push((name.to_string(), cost));
     }
 }
 

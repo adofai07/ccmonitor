@@ -1,7 +1,63 @@
+use std::fmt;
+use std::str::FromStr;
+
 use chrono::{DateTime, NaiveDate, SecondsFormat};
 use serde::{Deserialize, Serialize};
 
 pub const ROUNDING: f64 = 1.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backend {
+    #[default]
+    Claude,
+    Agy,
+    Codex,
+}
+
+impl Backend {
+    pub const ALL: [Backend; 3] = [Backend::Claude, Backend::Agy, Backend::Codex];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Backend::Claude => "claude",
+            Backend::Agy => "agy",
+            Backend::Codex => "codex",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Backend::Claude => "Claude",
+            Backend::Agy => "Antigravity",
+            Backend::Codex => "Codex",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "claude" => Some(Backend::Claude),
+            "agy" => Some(Backend::Agy),
+            "codex" => Some(Backend::Codex),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Backend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Backend {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+            .ok_or_else(|| format!("unknown backend '{s}' (expected one of: claude, agy, codex)"))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicError {
@@ -21,7 +77,34 @@ pub fn public_message(code: &str) -> &'static str {
         "ETIMEOUT" => "ccusage did not finish within 20000ms.",
         "EPARSE" => "ccusage printed output that is not JSON.",
         "ECCUSAGE" => "ccusage exited with an error. See the ccquota log.",
+        "EUNSUPPORTED" => "Cost breakdown is not available for this backend.",
         _ => "Poll failed.",
+    }
+}
+
+pub fn public_message_for_backend(backend: Backend, code: &str) -> &'static str {
+    match backend {
+        Backend::Claude => public_message(code),
+        Backend::Agy => match code {
+            "ENOCREDS" => "Antigravity CLI (agy) is not installed or not authenticated.",
+            "EBADCREDS" => "Antigravity credentials are missing or invalid.",
+            "EAUTH" => "Antigravity session is not authenticated. Sign in with agy.",
+            "ERATE" => "Antigravity usage endpoint is rate limited.",
+            "ENET" => "Cannot reach Antigravity usage service.",
+            "EAPI" => "agy usage returned an unexpected response.",
+            "EUNSUPPORTED" => "ccusage does not track local Antigravity (agy) token accounting.",
+            _ => public_message(code),
+        },
+        Backend::Codex => match code {
+            "ENOCREDS" => "Codex CLI is not installed and no local session rate limits were found.",
+            "EBADCREDS" => "Codex authentication is missing or invalid.",
+            "EAUTH" => "Codex account authentication required. Run `codex login`.",
+            "ERATE" => "Codex usage endpoint is rate limited.",
+            "ENET" => "Cannot reach Codex usage service.",
+            "EAPI" => "codex app-server returned an unexpected response.",
+            "EUNSUPPORTED" => "Cost breakdown is not available for this backend.",
+            _ => public_message(code),
+        },
     }
 }
 

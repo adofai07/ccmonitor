@@ -15,6 +15,11 @@ pub struct Env {
     pub ccquota_interval_ms: Option<u64>,
     pub ccquota_raw: bool,
     pub ccquota_public_dir: Option<PathBuf>,
+    pub ccquota_backend: Option<String>,
+    pub agy_bin: Option<PathBuf>,
+    pub codex_bin: Option<PathBuf>,
+    pub codex_home: Option<PathBuf>,
+    pub antigravity_app_data_dir: Option<PathBuf>,
     pub port: Option<u16>,
     pub user: Option<String>,
     pub path_var: Option<OsString>,
@@ -39,6 +44,13 @@ impl Env {
                 .filter(|&v| v > 0),
             ccquota_raw: std::env::var("CCQUOTA_RAW").as_deref() == Ok("1"),
             ccquota_public_dir: non_empty_path_var("CCQUOTA_PUBLIC_DIR"),
+            ccquota_backend: non_empty_string_var("CCQUOTA_BACKEND"),
+            agy_bin: non_empty_path_var("CCQUOTA_AGY_BIN")
+                .or_else(|| non_empty_path_var("MACOORD_AGY")),
+            codex_bin: non_empty_path_var("CCQUOTA_CODEX_BIN")
+                .or_else(|| non_empty_path_var("MACOORD_CODEX")),
+            codex_home: non_empty_path_var("CODEX_HOME"),
+            antigravity_app_data_dir: non_empty_path_var("ANTIGRAVITY_APP_DATA_DIR"),
             port: non_empty_string_var("PORT")
                 .and_then(|s| s.parse::<u16>().ok())
                 .filter(|&v| v > 0),
@@ -67,6 +79,45 @@ pub fn claude_dir(env: &Env) -> PathBuf {
     base_or(env.claude_config_dir.as_deref(), || {
         env.home.join(".claude")
     })
+}
+
+pub fn codex_dir(env: &Env) -> PathBuf {
+    base_or(env.codex_home.as_deref(), || env.home.join(".codex"))
+}
+
+pub fn antigravity_dir(env: &Env) -> PathBuf {
+    base_or(env.antigravity_app_data_dir.as_deref(), || {
+        env.home.join(".gemini").join("antigravity-cli")
+    })
+}
+
+pub fn resolve_binary(env: &Env, override_bin: Option<&Path>, default_name: &str) -> PathBuf {
+    if let Some(bin) = override_bin.filter(|p| !p.as_os_str().is_empty()) {
+        return bin.to_path_buf();
+    }
+    if env.path_var == std::env::var_os("PATH") {
+        return PathBuf::from(default_name);
+    }
+    if let Some(ref path_var) = env.path_var {
+        for dir in std::env::split_paths(path_var) {
+            let candidate = dir.join(default_name);
+            if is_executable_file(&candidate) {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from(format!("/nonexistent-{default_name}-bin"))
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
 }
 
 pub fn settled_path(path: &Path) -> PathBuf {

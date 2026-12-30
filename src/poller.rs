@@ -12,13 +12,16 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
 use crate::credentials::{poll_account_key, read_credentials};
-use crate::fit::{fit_key, FitResult, Sample, HISTORY_CAPACITY, HISTORY_KEPT, HISTORY_KEYS};
+use crate::fit::{fit_slot, FitResult, Sample, HISTORY_CAPACITY, HISTORY_KEPT};
 use crate::paths::{cache_dir, Env};
+use crate::providers::{empty_quota_for_backend, slot_keys_for_backend};
 use crate::statusline::{read_report, report_prefix, FRESH_MS};
-use crate::types::{format_iso_ms, parse_iso_ms, public_message, PublicError, Report};
+use crate::types::{
+    format_iso_ms, parse_iso_ms, public_message_for_backend, Backend, PublicError, Report,
+};
 use crate::usage::{
-    empty_quota, fetch_usage, normalize, report_conflicts, seconds_until, with_held, with_report,
-    PlanInfo, Quota, UsageError, FUTURE_SLACK_MS, USAGE_URL,
+    fetch_usage, normalize, report_conflicts, seconds_until, with_held, with_report, PlanInfo,
+    Quota, UsageError, FUTURE_SLACK_MS, USAGE_URL,
 };
 
 pub const DEFAULT_INTERVAL_MS: u64 = 120_000;
@@ -38,6 +41,8 @@ const BROADCAST_CAPACITY: usize = 256;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaSnapshot {
+    #[serde(default)]
+    pub backend: Backend,
     #[serde(flatten)]
     pub quota: Quota,
     pub source: Option<String>,
@@ -80,6 +85,14 @@ pub enum PollerEvent {
 #[async_trait::async_trait]
 pub trait QuotaFetcher: Send + Sync {
     async fn fetch(&self, env: &Env) -> Result<Quota, UsageError>;
+
+    async fn fetch_with_source(&self, env: &Env) -> Result<(Quota, &'static str), UsageError> {
+        self.fetch(env).await.map(|q| (q, "poll"))
+    }
+
+    fn account_key(&self, env: &Env) -> String {
+        poll_account_key(env)
+    }
 }
 
 pub struct HttpQuotaFetcher {
@@ -132,6 +145,7 @@ struct PollerInner {
 }
 
 struct PollerState {
+    backend: Backend,
     env: Env,
     interval_ms: u64,
     capacity: usize,
@@ -186,6 +200,14 @@ pub struct QuotaPoller {
 
 impl QuotaPoller {
     pub fn new(config: PollerConfig, fetcher: Arc<dyn QuotaFetcher>) -> Self {
+        Self::new_for_backend(config, Backend::Claude, fetcher)
+    }
+
+    pub fn new_for_backend(
+        config: PollerConfig,
+        backend: Backend,
+        fetcher: Arc<dyn QuotaFetcher>,
+    ) -> Self {
         let now_ms = now_epoch_ms();
         let interval_ms = if config.interval_ms > 0 {
             config.interval_ms
@@ -201,15 +223,13 @@ impl QuotaPoller {
             HISTORY_CAPACITY
         };
 
-        let account = poll_account_key(&config.env);
+        let account = fetcher.account_key(&config.env);
         let dir = cache_dir(&config.env);
         let _ = fs::create_dir_all(&dir);
-        let history_path = dir.join(format!("history-{account}.jsonl"));
-        let slot_path = dir.join("last-request");
-        let slot_lock = dir.join("last-request.lock");
-        let penalty_path = dir.join(format!("backoff-{account}.json"));
+        let (history_path, slot_path, slot_lock, penalty_path) =
+            cache_paths_for(&dir, backend, &account);
 
-        let penalty = load_penalty(&penalty_path, now_ms);
+        let penalty = load_penalty(&penalty_path, backend, now_ms);
         let (stale_since, last_error) = if penalty.until > now_ms {
             match penalty.error {
                 Some(err) => (
@@ -227,6 +247,7 @@ impl QuotaPoller {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
 
         let state = PollerState {
+            backend,
             env: config.env,
             interval_ms,
             capacity,
@@ -266,35 +287,45 @@ impl QuotaPoller {
         }
     }
 
+    pub fn backend(&self) -> Backend {
+        self.inner.state.lock().unwrap().backend
+    }
+
     pub fn start(&self) {
-        let gen = {
+        let (gen, watch_statusline) = {
             let mut st = self.inner.state.lock().unwrap();
             if st.running {
                 return;
             }
             st.running = true;
             st.generation = st.generation.wrapping_add(1);
-            st.generation
+            (st.generation, st.backend == Backend::Claude)
         };
 
-        self.check_report(now_epoch_ms());
+        if watch_statusline {
+            self.check_report(now_epoch_ms());
+        }
 
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
 
-        let report_poller = self.clone();
-        let report_handle = handle.spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_millis(REPORT_CHECK_MS));
-            interval.tick().await;
-            loop {
+        let report_handle = if watch_statusline {
+            let report_poller = self.clone();
+            Some(handle.spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_millis(REPORT_CHECK_MS));
                 interval.tick().await;
-                if !report_poller.is_active_gen(gen) {
-                    break;
+                loop {
+                    interval.tick().await;
+                    if !report_poller.is_active_gen(gen) {
+                        break;
+                    }
+                    report_poller.check_report(now_epoch_ms());
                 }
-                report_poller.check_report(now_epoch_ms());
-            }
-        });
+            }))
+        } else {
+            None
+        };
 
         let poll_poller = self.clone();
         let poll_handle = handle.spawn(async move {
@@ -316,10 +347,12 @@ impl QuotaPoller {
 
         let mut st = self.inner.state.lock().unwrap();
         if st.running && st.generation == gen {
-            st.report_task = Some(report_handle);
+            st.report_task = report_handle;
             st.poll_task = Some(poll_handle);
         } else {
-            report_handle.abort();
+            if let Some(rh) = report_handle {
+                rh.abort();
+            }
             poll_handle.abort();
         }
     }
@@ -388,6 +421,9 @@ impl QuotaPoller {
     pub fn check_report(&self, now_ms: i64) {
         let (dir, prefix, sweep) = {
             let mut st = self.inner.state.lock().unwrap();
+            if st.backend != Backend::Claude {
+                return;
+            }
             let do_sweep = st.swept_at == 0 || now_ms - st.swept_at > REPORT_SWEEP_MS;
             if do_sweep {
                 st.swept_at = now_ms;
@@ -456,26 +492,27 @@ impl QuotaPoller {
     }
 
     async fn run_tick(&self) -> Option<u64> {
-        let env = {
+        let (env, backend) = {
             let mut st = self.inner.state.lock().unwrap();
             if st.in_flight {
                 return None;
             }
             st.in_flight = true;
-            st.env.clone()
+            (st.env.clone(), st.backend)
         };
         let _guard = InFlightGuard(&self.inner.state);
 
         let mut now_ms = now_epoch_ms();
+        let next_key = self.inner.fetcher.account_key(&env);
         {
             let mut st = self.inner.state.lock().unwrap();
-            follow_account(&mut st, false, now_ms);
+            follow_account(&mut st, &next_key, false, now_ms);
         }
 
         loop {
             let wait_or_reported = {
                 let mut st = self.inner.state.lock().unwrap();
-                if is_reported(&st, now_ms) {
+                if st.backend == Backend::Claude && is_reported(&st, now_ms) {
                     let delay = jitter_ms(st.interval_ms);
                     let snap = build_snapshot(&st, now_ms);
                     drop(st);
@@ -491,24 +528,28 @@ impl QuotaPoller {
             now_ms = now_epoch_ms();
         }
 
-        let fetched = match self.inner.fetcher.fetch(&env).await {
-            Ok(quota) => Ok(quota),
-            Err(err) if err.code == "EAUTH" => self.inner.fetcher.fetch(&env).await,
+        let fetched = match self.inner.fetcher.fetch_with_source(&env).await {
+            Ok(pair) => Ok(pair),
+            Err(err) if err.code == "EAUTH" && backend == Backend::Claude => {
+                self.inner.fetcher.fetch_with_source(&env).await
+            }
             Err(err) => Err(err),
         };
 
         let finish_now = now_epoch_ms();
+        let post_key = self.inner.fetcher.account_key(&env);
         match fetched {
-            Ok(quota) => {
+            Ok((quota, source)) => {
                 let (delay, snap) = {
                     let mut st = self.inner.state.lock().unwrap();
-                    let switched = follow_account(&mut st, true, finish_now);
-                    let mut next = if switched {
+                    let switched = follow_account(&mut st, &post_key, true, finish_now);
+                    let mut next = if switched || st.backend == Backend::Agy {
                         quota
                     } else {
                         with_held(&quota, st.last.as_ref(), finish_now)
                     };
-                    if report_fresh(st.report.as_ref(), finish_now) {
+                    if st.backend == Backend::Claude && report_fresh(st.report.as_ref(), finish_now)
+                    {
                         if let Some(ref rep) = st.report {
                             next = with_report(Some(&next), rep, finish_now);
                         }
@@ -519,7 +560,7 @@ impl QuotaPoller {
                     st.failures = 0;
                     st.penalty_until = 0;
                     st.polled_once = true;
-                    st.source = Some("poll".to_string());
+                    st.source = Some(source.to_string());
                     clear_penalty(&st.penalty_path);
                     record_sample(&mut st, &next, finish_now);
                     let delay = jitter_ms(st.interval_ms);
@@ -537,7 +578,7 @@ impl QuotaPoller {
                 };
                 let pub_err = PublicError {
                     code: code_str.to_string(),
-                    message: public_message(code_str).to_string(),
+                    message: public_message_for_backend(backend, code_str).to_string(),
                 };
                 let (delay, snap) = {
                     let mut st = self.inner.state.lock().unwrap();
@@ -659,15 +700,39 @@ fn arm_cover_end(st: &mut PollerState, weak_inner: Weak<PollerInner>, report_at:
     }));
 }
 
-fn follow_account(st: &mut PollerState, keep_last: bool, now_ms: i64) -> bool {
-    let key = poll_account_key(&st.env);
+fn cache_paths_for(
+    dir: &Path,
+    backend: Backend,
+    account: &str,
+) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    match backend {
+        Backend::Claude => (
+            dir.join(format!("history-{account}.jsonl")),
+            dir.join("last-request"),
+            dir.join("last-request.lock"),
+            dir.join(format!("backoff-{account}.json")),
+        ),
+        other => {
+            let tag = other.as_str();
+            (
+                dir.join(format!("history-{tag}-{account}.jsonl")),
+                dir.join(format!("last-request-{tag}")),
+                dir.join(format!("last-request-{tag}.lock")),
+                dir.join(format!("backoff-{tag}-{account}.json")),
+            )
+        }
+    }
+}
+
+fn follow_account(st: &mut PollerState, key: &str, keep_last: bool, now_ms: i64) -> bool {
     if key == st.account {
         return false;
     }
     let dir = cache_dir(&st.env);
-    st.account = key.clone();
-    st.history_path = dir.join(format!("history-{key}.jsonl"));
-    st.penalty_path = dir.join(format!("backoff-{key}.json"));
+    st.account = key.to_string();
+    let (history_path, _, _, penalty_path) = cache_paths_for(&dir, st.backend, key);
+    st.history_path = history_path;
+    st.penalty_path = penalty_path;
     st.kept = load_history(&st.history_path, HISTORY_KEPT);
     st.samples = tail_samples(&st.kept, st.capacity);
     st.report = None;
@@ -680,7 +745,7 @@ fn follow_account(st: &mut PollerState, keep_last: bool, now_ms: i64) -> bool {
 
     if !keep_last {
         st.last = None;
-        let penalty = load_penalty(&st.penalty_path, now_ms);
+        let penalty = load_penalty(&st.penalty_path, st.backend, now_ms);
         st.penalty_until = penalty.until;
         st.failures = penalty.failures;
         if penalty.until > now_ms {
@@ -757,12 +822,12 @@ fn build_snapshot(st: &PollerState, now_ms: i64) -> QuotaSnapshot {
     let mut quota = st
         .last
         .clone()
-        .unwrap_or_else(|| empty_quota(st.env.ccquota_raw, now_ms));
+        .unwrap_or_else(|| empty_quota_for_backend(st.backend, st.env.ccquota_raw, now_ms));
     for limit in &mut quota.limits {
         limit.resets_in_seconds = seconds_until(limit.resets_at.as_deref(), now_ms);
     }
 
-    let covered = report_covers(st, now_ms);
+    let covered = st.backend == Backend::Claude && report_covers(st, now_ms);
     let mut stale_since = if covered {
         None
     } else {
@@ -789,6 +854,7 @@ fn build_snapshot(st: &PollerState, now_ms: i64) -> QuotaSnapshot {
     });
 
     QuotaSnapshot {
+        backend: st.backend,
         quota,
         source: st.last.as_ref().and_then(|_| st.source.clone()),
         stale: st.last.is_none() || stale_since.is_some(),
@@ -833,21 +899,23 @@ fn report_covers(st: &PollerState, now_ms: i64) -> bool {
 
 fn fit_all_limits(st: &PollerState, now_ms: i64) -> Vec<FitResult> {
     let max_gap = max_gap_ms(st.interval_ms);
-    HISTORY_KEYS
-        .iter()
-        .map(|&key| {
+    let keys = slot_keys_for_backend(st.backend);
+    keys.iter()
+        .enumerate()
+        .map(|(slot_idx, &key)| {
             let resets_at = st
                 .last
                 .as_ref()
                 .and_then(|q| q.limits.iter().find(|l| l.key == key))
                 .and_then(|l| l.resets_at.as_deref());
-            fit_key(&st.samples, key, resets_at, max_gap, now_ms)
+            fit_slot(&st.samples, slot_idx, key, resets_at, max_gap, now_ms)
         })
         .collect()
 }
 
 fn record_sample(st: &mut PollerState, quota: &Quota, t_ms: i64) {
-    let p = HISTORY_KEYS.map(|key| {
+    let keys = slot_keys_for_backend(st.backend);
+    let p = keys.map(|key| {
         quota
             .limits
             .iter()
@@ -950,7 +1018,7 @@ fn write_history(path: &Path, samples: &[Sample]) {
     });
 }
 
-fn load_penalty(path: &Path, now_ms: i64) -> SavedPenalty {
+fn load_penalty(path: &Path, backend: Backend, now_ms: i64) -> SavedPenalty {
     let none = SavedPenalty {
         until: 0,
         failures: 0,
@@ -988,7 +1056,7 @@ fn load_penalty(path: &Path, now_ms: i64) -> SavedPenalty {
             .unwrap_or("EUNKNOWN");
         PublicError {
             code: code.to_string(),
-            message: public_message(code).to_string(),
+            message: public_message_for_backend(backend, code).to_string(),
         }
     });
     let since = json_finite_i64(obj.get("since"));

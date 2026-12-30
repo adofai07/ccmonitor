@@ -3,6 +3,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,9 +23,10 @@ use ccquota::fit::HISTORY_CAPACITY;
 use ccquota::paths::Env;
 use ccquota::poller::{PollerConfig, QuotaFetcher, QuotaPoller};
 use ccquota::server::{
-    build_router, build_router_with_heartbeat, serve, serve_with_intervals, ServerConfig,
-    HEARTBEAT_DURATION,
+    build_router, build_router_with_heartbeat, serve, serve_multi, serve_with_intervals,
+    BackendRuntime, ServerBackends, ServerConfig, HEARTBEAT_DURATION,
 };
+use ccquota::types::Backend;
 use ccquota::usage::{normalize, PlanInfo, Quota, UsageError};
 
 const EXPECTED_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -947,4 +949,145 @@ async fn git_follow_live_reloads_manifest_emits_sse_version_and_embedded_mode_di
         .contains(&format!("port {sp} is already in use")));
 
     standalone.shutdown().await;
+}
+
+struct CountingMockFetcher {
+    calls: Arc<AtomicUsize>,
+    quota: Quota,
+    acct: &'static str,
+}
+
+#[async_trait::async_trait]
+impl QuotaFetcher for CountingMockFetcher {
+    async fn fetch(&self, _env: &Env) -> Result<Quota, UsageError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.quota.clone())
+    }
+
+    fn account_key(&self, _env: &Env) -> String {
+        self.acct.to_string()
+    }
+}
+
+#[tokio::test]
+async fn multi_backend_routes_expose_backends_list_validate_query_and_lazy_start_pollers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = sandbox_env(tmp.path());
+    let now_ms = Utc::now().timestamp_millis();
+
+    let mk_quota = |pct: f64| {
+        let raw = serde_json::json!({
+            "seven_day": { "utilization": pct, "resets_at": "2099-01-01T00:00:00.000Z" }
+        });
+        normalize(Some(&raw), PlanInfo::default(), false, now_ms)
+    };
+
+    let claude_calls = Arc::new(AtomicUsize::new(0));
+    let agy_calls = Arc::new(AtomicUsize::new(0));
+    let codex_calls = Arc::new(AtomicUsize::new(0));
+
+    let ccusage_bin = fake_ccusage(tmp.path());
+    let mut runtimes = HashMap::new();
+    for (backend, calls, pct, acct) in [
+        (
+            Backend::Claude,
+            Arc::clone(&claude_calls),
+            11.0,
+            "acct_claude",
+        ),
+        (Backend::Agy, Arc::clone(&agy_calls), 22.0, "acct_agy"),
+        (Backend::Codex, Arc::clone(&codex_calls), 33.0, "acct_codex"),
+    ] {
+        let poller = Arc::new(QuotaPoller::new_for_backend(
+            PollerConfig {
+                env: env.clone(),
+                interval_ms: 120_000,
+                capacity: HISTORY_CAPACITY,
+            },
+            backend,
+            Arc::new(CountingMockFetcher {
+                calls,
+                quota: mk_quota(pct),
+                acct,
+            }),
+        ));
+        let cost = Arc::new(CostBridge::for_backend(ccusage_bin.clone(), backend));
+        runtimes.insert(backend, BackendRuntime { poller, cost });
+    }
+
+    let handle = serve_multi(
+        ServerConfig {
+            env,
+            host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 0,
+            public_source: AssetSource::Embedded,
+            git_root: None,
+        },
+        ServerBackends::new(Backend::Agy, runtimes),
+        Arc::new(|_| {}),
+    )
+    .await
+    .unwrap();
+    let port = handle.addr.port();
+
+    // Wait briefly for eager default (agy) poller tick.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while agy_calls.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    // Non-default pollers must not start until requested.
+    assert_eq!(claude_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(codex_calls.load(Ordering::SeqCst), 0);
+
+    let (st_b, _, body_b) = raw_http_get(port, "/api/backends", "127.0.0.1").await;
+    assert_eq!(st_b, 200);
+    let backends_json: Value = serde_json::from_slice(&body_b).unwrap();
+    assert_eq!(backends_json["default"], "agy");
+    assert_eq!(backends_json["backends"].as_array().unwrap().len(), 3);
+
+    // Default /api/quota routes to agy.
+    let (st_q, _, body_q) = raw_http_get(port, "/api/quota", "127.0.0.1").await;
+    assert_eq!(st_q, 200);
+    let q_json: Value = serde_json::from_slice(&body_q).unwrap();
+    assert_eq!(q_json["backend"], "agy");
+    assert_eq!(q_json["limits"][1]["percent"], 22.0);
+
+    // Unknown backend returns 400 on every backend-aware API route.
+    for bad in [
+        "/api/quota?backend=bogus",
+        "/api/history?backend=bogus",
+        "/api/cost?backend=bogus",
+        "/api/stream?backend=bogus",
+    ] {
+        let (st, _, body) = raw_http_get(port, bad, "127.0.0.1").await;
+        assert_eq!(st, 400, "path={bad}");
+        let j: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(j["error"], "bad backend");
+    }
+
+    // Requesting ?backend=codex lazily starts Codex poller without touching Claude.
+    let (st_cx, _, body_cx) = raw_http_get(port, "/api/quota?backend=codex", "127.0.0.1").await;
+    assert_eq!(st_cx, 200);
+    let cx_json: Value = serde_json::from_slice(&body_cx).unwrap();
+    assert_eq!(cx_json["backend"], "codex");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while codex_calls.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(claude_calls.load(Ordering::SeqCst), 0);
+
+    // /api/cost?backend=agy reports EUNSUPPORTED cleanly.
+    let (st_cost, _, body_cost) = raw_http_get(port, "/api/cost?backend=agy", "127.0.0.1").await;
+    assert_eq!(st_cost, 200);
+    let cost_json: Value = serde_json::from_slice(&body_cost).unwrap();
+    assert_eq!(cost_json["error"]["code"], "EUNSUPPORTED");
+
+    handle.shutdown().await;
 }

@@ -116,11 +116,28 @@ pub fn fit_key(
     max_gap_ms: i64,
     now_ms: i64,
 ) -> FitResult {
-    let raw = raw_series(samples, key, max_gap_ms);
+    match HISTORY_KEYS.iter().position(|&k| k == key) {
+        Some(slot_idx) => fit_slot(samples, slot_idx, key, resets_at, max_gap_ms, now_ms),
+        None => empty_fit(key),
+    }
+}
+
+pub fn fit_slot(
+    samples: &[Sample],
+    slot_idx: usize,
+    key: &str,
+    resets_at: Option<&str>,
+    max_gap_ms: i64,
+    now_ms: i64,
+) -> FitResult {
+    if slot_idx >= 3 {
+        return empty_fit(key);
+    }
+    let raw = raw_series_slot(samples, slot_idx, max_gap_ms);
     let start = run_start(&raw);
     let points = &raw[start..];
     let fit = fit_of(points);
-    let projected_at = projection_from(points, fit, key, resets_at, max_gap_ms, now_ms);
+    let projected_at = projection_from_slot(points, fit, resets_at, max_gap_ms, now_ms);
 
     let remaining = points.last().map(|pt| 100.0 - pt.p);
     let eta_spread_ms = match (fit, remaining) {
@@ -157,6 +174,22 @@ pub fn fit_key(
     }
 }
 
+fn empty_fit(key: &str) -> FitResult {
+    FitResult {
+        key: key.to_string(),
+        burn_percent_per_hour: None,
+        se_rate_percent_per_hour: None,
+        projected_at: None,
+        eta_uncertainty_seconds: None,
+        provisional: false,
+        since_t: None,
+        sample_count: 0,
+        span_ms: 0,
+        delta_percent: 0.0,
+        min_sample_count: MIN_SAMPLES,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn try_candidate(
     points: &[Point],
@@ -180,10 +213,7 @@ fn try_candidate(
     }
 }
 
-fn raw_series(samples: &[Sample], key: &str, max_gap_ms: i64) -> Vec<Point> {
-    let Some(idx) = HISTORY_KEYS.iter().position(|&k| k == key) else {
-        return Vec::new();
-    };
+fn raw_series_slot(samples: &[Sample], idx: usize, max_gap_ms: i64) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::new();
     for sample in samples {
         let Some(p) = sample.p[idx].filter(|v| v.is_finite()) else {
@@ -310,17 +340,13 @@ fn fit_of(points: &[Point]) -> Option<SlopeFit> {
     })
 }
 
-fn projection_from(
+fn projection_from_slot(
     points: &[Point],
     fit: Option<SlopeFit>,
-    key: &str,
     resets_at: Option<&str>,
     max_gap_ms: i64,
     now_ms: i64,
 ) -> Option<i64> {
-    if !HISTORY_KEYS.contains(&key) {
-        return None;
-    }
     let f = fit?;
     if !f.rate.is_finite() || f.rate <= 0.0 {
         return None;

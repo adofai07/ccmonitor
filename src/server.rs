@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -26,11 +27,50 @@ use crate::assets::{AssetError, AssetSource, AssetStore};
 use crate::cost::CostBridge;
 use crate::paths::Env;
 use crate::poller::{PollerEvent, QuotaPoller};
+use crate::types::Backend;
 use crate::update::{self, UpdateConfig, UpdateHandle};
 
 pub const HEARTBEAT_DURATION: Duration = Duration::from_secs(15);
 const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_millis(1_500);
 const CSP_VALUE: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+#[derive(Clone)]
+pub struct BackendRuntime {
+    pub poller: Arc<QuotaPoller>,
+    pub cost: Arc<CostBridge>,
+}
+
+#[derive(Clone)]
+pub struct ServerBackends {
+    pub default: Backend,
+    pub runtimes: HashMap<Backend, BackendRuntime>,
+}
+
+impl ServerBackends {
+    pub fn single(backend: Backend, poller: Arc<QuotaPoller>, cost: Arc<CostBridge>) -> Self {
+        let mut runtimes = HashMap::new();
+        runtimes.insert(backend, BackendRuntime { poller, cost });
+        Self {
+            default: backend,
+            runtimes,
+        }
+    }
+
+    pub fn new(default: Backend, runtimes: HashMap<Backend, BackendRuntime>) -> Self {
+        Self { default, runtimes }
+    }
+
+    pub fn get(&self, backend: Backend) -> Option<&BackendRuntime> {
+        self.runtimes.get(&backend)
+    }
+
+    pub fn list(&self) -> Vec<Backend> {
+        Backend::ALL
+            .into_iter()
+            .filter(|b| self.runtimes.contains_key(b))
+            .collect()
+    }
+}
 
 pub struct ServerConfig {
     pub env: Env,
@@ -47,8 +87,7 @@ pub struct QuotaServerHandle {
     pub following_active: bool,
     page_tx: watch::Sender<Option<String>>,
     shutdown_tx: watch::Sender<bool>,
-    poller: Arc<QuotaPoller>,
-    cost: Arc<CostBridge>,
+    backends: Arc<ServerBackends>,
     update_handle: Option<UpdateHandle>,
     server_task: JoinHandle<()>,
 }
@@ -62,8 +101,12 @@ impl QuotaServerHandle {
         if let Some(ref updater) = self.update_handle {
             updater.stop().await;
         }
-        self.poller.stop();
-        self.cost.stop().await;
+        for rt in self.backends.runtimes.values() {
+            rt.poller.stop();
+        }
+        for rt in self.backends.runtimes.values() {
+            rt.cost.stop().await;
+        }
         let _ = self.shutdown_tx.send(true);
         let mut task = self.server_task;
         if tokio::time::timeout(SHUTDOWN_DRAIN_TIMEOUT, &mut task)
@@ -78,12 +121,12 @@ impl QuotaServerHandle {
 
 #[derive(Clone)]
 struct RouterState {
-    poller: Arc<QuotaPoller>,
+    backends: Arc<ServerBackends>,
     assets: Arc<AssetStore>,
-    cost: Arc<CostBridge>,
     page_rx: watch::Receiver<Option<String>>,
     shutdown_rx: watch::Receiver<bool>,
     heartbeat: Duration,
+    lazy_start: bool,
 }
 
 pub fn build_router(
@@ -102,36 +145,59 @@ pub fn build_router_with_heartbeat(
     page_tx: watch::Sender<Option<String>>,
     heartbeat: Duration,
 ) -> Router {
-    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    build_router_with_shutdown(
-        poller,
+    build_router_multi_with_heartbeat(
+        ServerBackends::single(poller.backend(), poller, cost),
         assets,
-        cost,
-        page_tx.subscribe(),
-        shutdown_rx,
+        page_tx,
         heartbeat,
     )
 }
 
-fn build_router_with_shutdown(
-    poller: Arc<QuotaPoller>,
+pub fn build_router_multi(
+    backends: ServerBackends,
     assets: Arc<AssetStore>,
-    cost: Arc<CostBridge>,
+    page_tx: watch::Sender<Option<String>>,
+) -> Router {
+    build_router_multi_with_heartbeat(backends, assets, page_tx, HEARTBEAT_DURATION)
+}
+
+pub fn build_router_multi_with_heartbeat(
+    backends: ServerBackends,
+    assets: Arc<AssetStore>,
+    page_tx: watch::Sender<Option<String>>,
+    heartbeat: Duration,
+) -> Router {
+    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+    build_router_with_shutdown(
+        Arc::new(backends),
+        assets,
+        page_tx.subscribe(),
+        shutdown_rx,
+        heartbeat,
+        false,
+    )
+}
+
+fn build_router_with_shutdown(
+    backends: Arc<ServerBackends>,
+    assets: Arc<AssetStore>,
     page_rx: watch::Receiver<Option<String>>,
     shutdown_rx: watch::Receiver<bool>,
     heartbeat: Duration,
+    lazy_start: bool,
 ) -> Router {
     let state = RouterState {
-        poller,
+        backends,
         assets,
-        cost,
         page_rx,
         shutdown_rx,
         heartbeat,
+        lazy_start,
     };
 
     Router::new()
         .route("/healthz", get(handle_healthz))
+        .route("/api/backends", get(handle_backends))
         .route("/api/quota", get(handle_quota))
         .route("/api/history", get(handle_history))
         .route("/api/cost", get(handle_cost))
@@ -162,6 +228,25 @@ pub async fn serve_with_intervals(
     fetch_ms: u64,
     check_ms: u64,
 ) -> io::Result<QuotaServerHandle> {
+    let backends = ServerBackends::single(poller.backend(), poller, cost);
+    serve_multi_with_intervals(cfg, backends, log, fetch_ms, check_ms).await
+}
+
+pub async fn serve_multi(
+    cfg: ServerConfig,
+    backends: ServerBackends,
+    log: Arc<dyn Fn(&str) + Send + Sync>,
+) -> io::Result<QuotaServerHandle> {
+    serve_multi_with_intervals(cfg, backends, log, update::FETCH_MS, update::CHECK_MS).await
+}
+
+pub async fn serve_multi_with_intervals(
+    cfg: ServerConfig,
+    backends: ServerBackends,
+    log: Arc<dyn Fn(&str) + Send + Sync>,
+    fetch_ms: u64,
+    check_ms: u64,
+) -> io::Result<QuotaServerHandle> {
     let listener = TcpListener::bind((cfg.host, cfg.port))
         .await
         .map_err(|err| {
@@ -183,8 +268,11 @@ pub async fn serve_with_intervals(
     let assets = Arc::new(AssetStore::load(cfg.public_source.clone()));
     let (page_tx, page_rx) = watch::channel::<Option<String>>(None);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let backends = Arc::new(backends);
 
-    poller.start();
+    if let Some(default_rt) = backends.get(backends.default) {
+        default_rt.poller.start();
+    }
 
     let update_enabled = cfg.env.ccquota_update.as_deref() != Some("off")
         && matches!(cfg.public_source, AssetSource::Disk(_));
@@ -241,12 +329,12 @@ pub async fn serve_with_intervals(
     let following_upstream = update_handle.as_ref().and_then(|h| h.upstream.clone());
 
     let router = build_router_with_shutdown(
-        Arc::clone(&poller),
+        Arc::clone(&backends),
         assets,
-        Arc::clone(&cost),
         page_rx,
         shutdown_rx.clone(),
         HEARTBEAT_DURATION,
+        true,
     );
 
     let mut accept_shutdown = shutdown_rx;
@@ -272,8 +360,7 @@ pub async fn serve_with_intervals(
         following_active,
         page_tx,
         shutdown_tx,
-        poller,
-        cost,
+        backends,
         update_handle,
         server_task,
     })
@@ -431,14 +518,67 @@ async fn handle_healthz() -> Response {
     )
 }
 
-async fn handle_quota(State(state): State<RouterState>) -> Response {
-    json_response(StatusCode::OK, &state.poller.snapshot(now_ms()))
+async fn handle_backends(State(state): State<RouterState>) -> Response {
+    let list: Vec<_> = state
+        .backends
+        .list()
+        .into_iter()
+        .map(|b| json!({ "id": b.as_str(), "label": b.label() }))
+        .collect();
+    json_response(
+        StatusCode::OK,
+        &json!({
+            "default": state.backends.default.as_str(),
+            "backends": list,
+        }),
+    )
+}
+
+fn resolve_runtime<'a>(
+    state: &'a RouterState,
+    uri: &Uri,
+    start_poller: bool,
+) -> Result<&'a BackendRuntime, Response> {
+    let backend = match extract_query_param(uri.query(), "backend") {
+        None => state.backends.default,
+        Some(raw) => match Backend::parse(&raw) {
+            Some(b) => b,
+            None => {
+                return Err(json_response(
+                    StatusCode::BAD_REQUEST,
+                    &json!({ "error": "bad backend" }),
+                ));
+            }
+        },
+    };
+    let Some(runtime) = state.backends.get(backend) else {
+        return Err(json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "bad backend" }),
+        ));
+    };
+    if start_poller && state.lazy_start {
+        runtime.poller.start();
+    }
+    Ok(runtime)
+}
+
+async fn handle_quota(State(state): State<RouterState>, uri: Uri) -> Response {
+    let runtime = match resolve_runtime(&state, &uri, true) {
+        Ok(rt) => rt,
+        Err(resp) => return resp,
+    };
+    json_response(StatusCode::OK, &runtime.poller.snapshot(now_ms()))
 }
 
 async fn handle_history(State(state): State<RouterState>, uri: Uri) -> Response {
+    let runtime = match resolve_runtime(&state, &uri, true) {
+        Ok(rt) => rt,
+        Err(resp) => return resp,
+    };
     let now = now_ms();
     match extract_query_param(uri.query(), "span") {
-        None => json_response(StatusCode::OK, &state.poller.history(now)),
+        None => json_response(StatusCode::OK, &runtime.poller.history(now)),
         Some(raw_span) => {
             let trimmed = raw_span.trim();
             let Ok(seconds) = trimmed.parse::<f64>() else {
@@ -447,7 +587,7 @@ async fn handle_history(State(state): State<RouterState>, uri: Uri) -> Response 
             if trimmed.is_empty() || !seconds.is_finite() || seconds <= 0.0 {
                 return json_response(StatusCode::BAD_REQUEST, &json!({ "error": "bad span" }));
             }
-            json_response(StatusCode::OK, &state.poller.history_span(seconds, now))
+            json_response(StatusCode::OK, &runtime.poller.history_span(seconds, now))
         }
     }
 }
@@ -506,8 +646,12 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-async fn handle_cost(State(state): State<RouterState>) -> Response {
-    let payload = state.cost.get_cost().await;
+async fn handle_cost(State(state): State<RouterState>, uri: Uri) -> Response {
+    let runtime = match resolve_runtime(&state, &uri, false) {
+        Ok(rt) => rt,
+        Err(resp) => return resp,
+    };
+    let payload = runtime.cost.get_cost().await;
     json_response(StatusCode::OK, &payload)
 }
 
@@ -530,12 +674,17 @@ struct SseStreamState {
     initial_pending: bool,
 }
 
-async fn handle_stream(State(state): State<RouterState>) -> Response {
-    let poller_rx = state.poller.subscribe();
+async fn handle_stream(State(state): State<RouterState>, uri: Uri) -> Response {
+    let runtime = match resolve_runtime(&state, &uri, true) {
+        Ok(rt) => rt,
+        Err(resp) => return resp,
+    };
+    let poller = Arc::clone(&runtime.poller);
+    let poller_rx = poller.subscribe();
     let hb = state.heartbeat.max(Duration::from_millis(1));
     let ping = tokio::time::interval_at(Instant::now() + hb, hb);
     let stream_state = SseStreamState {
-        poller: state.poller,
+        poller,
         poller_rx,
         page_rx: state.page_rx,
         page_open: true,

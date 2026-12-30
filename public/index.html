@@ -173,8 +173,28 @@ main {
    Freshness and the reason for a degraded reading share a single
    row, so there is never a banner competing for the layout.     */
 .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 4px; min-height: 26px; }
-.mark { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.mark { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .mark h1 { margin: 0; font-size: 13px; font-weight: 620; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-2); }
+.bpick {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 7px; border: 1px solid var(--hair); background: rgb(var(--tint) / .035);
+  flex: none;
+}
+.bpick button {
+  appearance: none; -webkit-appearance: none; border: 0; margin: 0;
+  padding: 2px 8px; border-radius: 5px; background: transparent;
+  font: inherit; font-size: 10.5px; font-weight: 560; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--ink-3); cursor: pointer; white-space: nowrap;
+  transition: background .2s var(--ease), color .2s var(--ease);
+}
+.bpick button:hover { color: var(--ink-2); }
+.bpick button[aria-checked="true"] { background: rgb(var(--tint) / .13); color: var(--ink); }
+.bpick button:focus { outline: none; }
+.bpick button:focus-visible { outline: 2px solid rgb(var(--tint) / .7); outline-offset: 1px; }
+@media (forced-colors: active) {
+  .bpick { border: 1px solid ButtonText; }
+  .bpick button[aria-checked="true"] { background: Highlight; color: HighlightText; }
+}
 .plan {
   font-size: 10.5px; letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3);
   padding: 3px 8px; border-radius: 5px; border: 1px solid var(--hair);
@@ -911,6 +931,12 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
    with 40 and 60 for the figures. */
 :root[data-train] body { font-size: 20px; line-height: 1.1; -webkit-font-smoothing: none; font-synthesis: none; }
 :root[data-train] .mark h1 { font-size: 20px; letter-spacing: .08em; font-weight: 400; color: var(--sky); }
+:root[data-train] .bpick { border-radius: 0; border: 1px solid rgb(var(--sky-rgb) / .45); background: rgb(0 0 0 / .28); }
+:root[data-train] .bpick button {
+  border-radius: 0; padding: 2px 8px;
+  font-size: 20px; line-height: 1; letter-spacing: .01em; font-weight: 400; font-style: normal;
+}
+:root[data-train] .bpick button[aria-checked="true"] { background: rgb(var(--sky-rgb) / .26); color: var(--ink); }
 :root[data-train] .plan,
 :root[data-train] .fresh,
 :root[data-train] .mlabel,
@@ -1235,6 +1261,10 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
 /* the header: the plan a small tag, the freshness its words and lamp with no pill, the gear a round
    button, filled white while Settings is open, as a game marks its open menu */
 :root[data-weather] .plan { color: var(--ink-2); padding: 2px 7px; border: 1px solid rgb(255 255 255 / .45); border-radius: 3px; background: rgb(var(--wx-shade) / .3); }
+:root[data-weather] .bpick { border: 1px solid rgb(255 255 255 / .34); border-radius: 4px; background: rgb(var(--wx-shade) / .34); }
+:root[data-weather] .bpick button { font-size: 11px; font-weight: 600; letter-spacing: .12em; color: var(--ink-2); border-radius: 2px; padding: 2px 8px; }
+:root[data-weather] .bpick button:hover { color: var(--ink); background: rgb(255 255 255 / .12); }
+:root[data-weather] .bpick button[aria-checked="true"] { color: #05080c; background: #f4f7fa; font-weight: 700; }
 :root[data-weather] .fresh,
 :root[data-weather] .fresh[data-tone] { padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink-2); }
 :root[data-weather] .fresh[data-tone="hold"] { color: #f6e3a6; }
@@ -1399,7 +1429,8 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   :root[data-weather] .chart :is(.warnln, .capln) { stroke: CanvasText; }
   :root[data-weather] .chart :is(.ax, .lbl) { fill: CanvasText; }
   :root[data-weather] .chart .lbl { stroke: Canvas; }
-  :root[data-weather] :is(.gear, .dclose, .dxspan, .preset, .pick, .plan, .dband) { border: 1px solid ButtonText; }
+  :root[data-weather] :is(.gear, .dclose, .dxspan, .preset, .pick, .plan, .dband, .bpick) { border: 1px solid ButtonText; }
+  :root[data-weather] .bpick button[aria-checked="true"] { background: Highlight; color: HighlightText; }
   :root[data-weather] .gear[aria-expanded="true"] { background: Highlight; color: HighlightText; }
   :root[data-weather] .pick:has(input:checked) { border: 3px solid Highlight; box-shadow: none; }
   :root[data-weather] .panel { background: Canvas; border: 1px solid CanvasText; }
@@ -1548,7 +1579,9 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 :root[data-theme="neumorphism"] .glass::before { display: none; }
-:root[data-theme="neumorphism"] .rings { padding: 0; }
+:root[data-theme="neumorphism"] .rings { padding: 0; gap: var(--gap); }
+:root[data-theme="neumorphism"] .lrow + .lrow,
+:root[data-theme="neumorphism"] .detailWrap + .lrow { border-top: 0; }
 /* the dial's plate and the chart's well, side by side and of one height */
 :root[data-theme="neumorphism"] .lrow { align-items: stretch; gap: var(--gap); padding: 0; }
 
@@ -1559,6 +1592,9 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   align-items: center; padding: 12px 20px; border-radius: 18px; background: var(--clay); box-shadow: var(--tile);
 }
 :root[data-theme="neumorphism"] .mark h1 { color: var(--ink-2); }
+:root[data-theme="neumorphism"] .bpick { border: 0; background: none; box-shadow: var(--down-sm); border-radius: 10px; padding: 3px; gap: 3px; }
+:root[data-theme="neumorphism"] .bpick button { border-radius: 7px; padding: 4px 10px; color: var(--ink-3); }
+:root[data-theme="neumorphism"] .bpick button[aria-checked="true"] { background: var(--clay); box-shadow: var(--tile-sm, var(--tile)); color: var(--ink); }
 :root[data-theme="neumorphism"] .plan { border: 0; background: none; box-shadow: var(--down-sm); border-radius: 8px; padding: 4px 9px; color: var(--ink-3); }
 :root[data-theme="neumorphism"] .side { flex: 1 1 300px; gap: var(--gap); align-items: stretch; margin-left: 0; }
 /* the plate has the height to say why at length, so a held reading's reason wraps rather than lose its end */
@@ -1910,7 +1946,8 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
 /* Forced colours drop every shadow, and with them every edge this theme has, so the edges come
    back as borders and the switches as a track and a knob */
 @media (forced-colors: active) {
-  :root[data-theme="neumorphism"] :is(.mark, .fresh, .plan, .dhead, .ro, .dfoot, .dexport, .knob, .cwhy, .ctot, .cright, .panel) { border: 1px solid CanvasText; }
+  :root[data-theme="neumorphism"] :is(.mark, .fresh, .plan, .bpick, .dhead, .ro, .dfoot, .dexport, .knob, .cwhy, .ctot, .cright, .panel) { border: 1px solid CanvasText; }
+  :root[data-theme="neumorphism"] .bpick button[aria-checked="true"] { background: Highlight; color: HighlightText; box-shadow: none; }
   :root[data-theme="neumorphism"] .spark::before { border: 1px solid CanvasText; }
   :root[data-theme="neumorphism"] :is(.ring, .gear, .dclose, .dxspan, .pick) { border: 1px solid ButtonText; }
   :root[data-theme="neumorphism"] .ring[aria-expanded="true"] { outline: 1px solid CanvasText; }
@@ -2046,7 +2083,7 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
    under it, and the date and the freshness on the line under that, closed by a thin rule ── */
 :root[data-theme="broadsheet"] .top {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-areas: "ear name gear" "rule rule rule" "date fresh fresh" "rule2 rule2 rule2";
+  grid-template-areas: "ear name gear" "rule rule rule" "date bpick fresh" "rule2 rule2 rule2";
   align-items: center; column-gap: 18px; padding: 0; min-height: 0;
 }
 :root[data-theme="broadsheet"] .mark,
@@ -2071,6 +2108,19 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   font-size: 13px; font-weight: 700; letter-spacing: .05em; color: var(--ink-2);
   padding: 5px 10px 4px; border-radius: 0; background: none;
   border: 1px solid transparent; border-image: var(--bs-box) 10 / 10px / 3px stretch;
+}
+:root[data-theme="broadsheet"] .bpick {
+  grid-area: bpick; justify-self: center;
+  border: 0; border-radius: 0; background: none; padding: 0; gap: 4px;
+}
+:root[data-theme="broadsheet"] .bpick button {
+  font-size: 13.5px; font-weight: 700; letter-spacing: .05em; color: var(--ink-3);
+  border-radius: 0; padding: 3px 9px 2px; background: none; border: 1px solid transparent;
+}
+:root[data-theme="broadsheet"] .bpick button:hover { color: var(--ink); }
+:root[data-theme="broadsheet"] .bpick button[aria-checked="true"] {
+  background: none; color: var(--ink);
+  border: 1px solid transparent; border-image: var(--bs-box) 10 / 10px / 2px stretch;
 }
 :root[data-theme="broadsheet"] .prefs { grid-area: gear; justify-self: end; }
 :root[data-theme="broadsheet"] .gear { width: 34px; height: 34px; border: 0; border-radius: 0; background: none; color: var(--ink-2); }
@@ -2322,8 +2372,9 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
    figures go two to a row; at a phone's width the ears go up beside each other, over the name ── */
 @media (max-width: 760px) {
   :root[data-theme="broadsheet"] .top {
-    grid-template-areas: "ear name gear" "rule rule rule" "date date date" "fresh fresh fresh" "rule2 rule2 rule2";
+    grid-template-areas: "ear name gear" "rule rule rule" "date bpick bpick" "fresh fresh fresh" "rule2 rule2 rule2";
   }
+  :root[data-theme="broadsheet"] .bpick { justify-self: end; }
   :root[data-theme="broadsheet"] .fresh { justify-self: start; margin-top: 4px; }
   :root[data-theme="broadsheet"] .readouts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
   :root[data-theme="broadsheet"] .ro:nth-child(odd) { background: none; padding-left: 0; }
@@ -2337,8 +2388,9 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   :root[data-theme="broadsheet"] main { gap: 18px; }
   :root[data-theme="broadsheet"] .top {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "ear gear" "name name" "rule rule" "date date" "fresh fresh" "rule2 rule2";
+    grid-template-areas: "ear gear" "name name" "rule rule" "date date" "bpick bpick" "fresh fresh" "rule2 rule2";
   }
+  :root[data-theme="broadsheet"] .bpick { justify-self: start; margin-top: 4px; }
   :root[data-theme="broadsheet"] .mark h1 { margin-top: 4px; }
   :root[data-theme="broadsheet"] .art { width: 112px; }
   :root[data-theme="broadsheet"] .chart,
@@ -2364,7 +2416,7 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
    as plain lines in the system's colours, and the ink holds still. */
 @media (forced-colors: active) {
   :root[data-theme="broadsheet"] main { filter: none !important; }
-  :root[data-theme="broadsheet"] :is(.plan, .gear[aria-expanded="true"], .cost, .panel, .dband, .dclose, .dxspan, .preset) {
+  :root[data-theme="broadsheet"] :is(.plan, .bpick button[aria-checked="true"], .gear[aria-expanded="true"], .cost, .panel, .dband, .dclose, .dxspan, .preset) {
     border-image: none; border: 1px solid CanvasText;
   }
   :root[data-theme="broadsheet"] .ring[data-pace="over"][data-hot="1"]:not([data-band="exhausted"]) .mpace::before {
@@ -2553,6 +2605,21 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   background: linear-gradient(180deg, #f6eedb, #e3d6b4);
   box-shadow: 0 0 0 1.5px #8d9296, 0 0 0 2.5px #e7e9ea, 0 0 0 3.5px #4b4f53, 1px 2px 4px 3px rgb(0 0 0 / .6),
               inset 0 1px 0 rgb(255 255 255 / .7), inset 0 -1px 1px rgb(90 70 30 / .35);
+}
+:root[data-theme="gauges"] .bpick {
+  border: 0; border-radius: 5px; padding: 3px; gap: 3px;
+  background: linear-gradient(180deg, #1b1d20, #292c30);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / .75), 0 0 0 1px #52565b, 0 1px 2px rgb(0 0 0 / .6);
+}
+:root[data-theme="gauges"] .bpick button {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--gz-cream-2);
+  padding: 4px 9px 3px; border-radius: 3px;
+}
+:root[data-theme="gauges"] .bpick button:hover { color: var(--gz-cream); }
+:root[data-theme="gauges"] .bpick button[aria-checked="true"] {
+  color: var(--gz-print);
+  background: linear-gradient(180deg, #f6eedb, #e3d6b4);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 1px 2px rgb(0 0 0 / .55);
 }
 :root[data-theme="gauges"] .side { gap: 18px; }
 :root[data-theme="gauges"] .fresh {
@@ -3144,7 +3211,8 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
    striped in the text colour round its word. Nothing trembles (gzShake). */
 @media (forced-colors: active) {
   :root[data-theme="gauges"] .glass { background: Canvas; border: 1px solid CanvasText; box-shadow: none; }
-  :root[data-theme="gauges"] :is(.plan, .gear, .gear:hover, .gear[aria-expanded="true"]) { border: 1px solid CanvasText; box-shadow: none; }
+  :root[data-theme="gauges"] :is(.plan, .bpick, .gear, .gear:hover, .gear[aria-expanded="true"]) { border: 1px solid CanvasText; box-shadow: none; }
+  :root[data-theme="gauges"] .bpick button[aria-checked="true"] { background: Highlight; color: HighlightText; box-shadow: none; }
   :root[data-theme="gauges"] .gear::before { display: none; }
   :root[data-theme="gauges"] .mark h1 { filter: none; -webkit-text-fill-color: CanvasText; -webkit-text-stroke: 0; }
   :root[data-theme="gauges"] .ring[aria-expanded="true"] { outline: 1px solid CanvasText; }
@@ -3304,6 +3372,11 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   <header class="top">
     <div class="mark">
       <h1>Quota</h1>
+      <div class="bpick" id="backendPick" role="radiogroup" aria-label="Backend">
+        <button type="button" role="radio" aria-checked="true" data-backend="claude">Claude</button>
+        <button type="button" role="radio" aria-checked="false" data-backend="agy">Agy</button>
+        <button type="button" role="radio" aria-checked="false" data-backend="codex">Codex</button>
+      </div>
       <span class="plan" id="plan"></span>
     </div>
     <span class="grow"></span>
@@ -3350,10 +3423,9 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
   <footer class="cost" aria-labelledby="costh">
     <div class="chead">
       <div class="cwhy">
-        <h2 id="costh">Local token accounting <span class="sl">/ ccusage</span></h2>
+        <h2 id="costh">Local token accounting <span class="sl" id="costSource">/ ccusage</span></h2>
         <p class="cwarn"><b>Not your quota.</b> Tokens counted from local transcripts and priced at public
-          API list rates. The subscription does not meter against these dollars — the <span id="cwGauge">ring</span> above is the
-          only thing that does, and the two can never be added together.</p>
+          API list rates. The subscription does not meter against these dollars — the <span id="cwGauge">ring above is the only thing that does</span>, and the two can never be added together.</p>
       </div>
       <div class="ctot">
         <div class="v" id="costTotal">—</div>
@@ -3381,17 +3453,21 @@ body[data-hold="1"] .notch .nl { stroke-dasharray: 2.6 2.2; }
 (() => {
 
 /* ═════════════════════════════════════════════════════════════════
-   The limits drawn, in the order they are drawn: the weekly one only.
-   Anthropic has removed the five-hour session limit, and Fable is not
-   used here, so neither gets a ring. The backend still reports all
-   three, and every history sample still carries all three, in the
-   backend's own fixed order — HISTORY_KEYS, which is not this one.
+   The limits drawn, in the order they are drawn: 7-day weekly limit(s)
+   only (no 5-hour session rings). Claude and Codex expose one weekly
+   bucket; Antigravity (agy) exposes two weekly buckets (Gemini Models
+   and Claude & GPT models). Every history sample carries three slots
+   indexed to the backend's slot order.
    ═════════════════════════════════════════════════════════════════ */
-const ORDER = ["weekly"];
-const HISTORY_KEYS = ["session", "weekly", "fable"];   // the columns of a sample's p, as the poller writes them
-/* kept for every key a history sample carries, so a ring comes back by adding its key to ORDER */
-const SHORT = { session: "Session", weekly: "Week", fable: "Fable" };
-const FALLBACK_WINDOW = { session: 18000, weekly: 604800, fable: 604800 };
+const BACKENDS = [
+  { id: "claude", label: "Claude", short: "Claude", order: ["weekly"], costSource: "/ ccusage · claude" },
+  { id: "agy", label: "Antigravity", short: "Agy", order: ["weekly", "claude_gpt"], costSource: "/ ccusage" },
+  { id: "codex", label: "Codex", short: "Codex", order: ["weekly"], costSource: "/ ccusage · codex" },
+];
+let ORDER = ["weekly"];
+const HISTORY_KEYS = ["session", "weekly", "fable"];   // default slot order for Claude/Codex samples
+const SHORT = { session: "Session", weekly: "Week", fable: "Fable", claude_gpt: "Claude & GPT" };
+const FALLBACK_WINDOW = { session: 18000, weekly: 604800, fable: 604800, claude_gpt: 604800 };
 
 const S = {
   snap: null,          // last quota snapshot (cold | warm | held | no-data)
@@ -3404,8 +3480,27 @@ const S = {
   chartsAt: 0,         // when the row charts were last drawn
   chartsDirty: true,   // new history, a new snapshot or a new width since then
   costAsked: 0,        // when /api/cost was last asked
-  page: null           // the page version the server first named; another one reloads
+  page: null,          // the page version the server first named; another one reloads
+  defaultBackend: "claude",
+  backendSeq: 0        // incremented on backend switch so stale responses are ignored
 };
+
+const activeBackend = () => (typeof PREFS !== "undefined" && BACKENDS.some((b) => b.id === PREFS.backend) ? PREFS.backend : S.defaultBackend);
+const backendMeta = (id) => BACKENDS.find((b) => b.id === id) || BACKENDS[0];
+const orderFor = (id) => [...backendMeta(id).order];
+function sampleCol(key, hist) {
+  if (hist && Array.isArray(hist.limits)) {
+    const i = hist.limits.findIndex((l) => l && l.key === key);
+    if (i >= 0) return i;
+  }
+  if (key === "claude_gpt") return 2;
+  return HISTORY_KEYS.indexOf(key);
+}
+function apiUrl(path, extra) {
+  const params = new URLSearchParams(extra || {});
+  params.set("backend", activeBackend());
+  return path + "?" + params.toString();
+}
 
 const $ = (id) => document.getElementById(id);
 const ringsEl = $("rings"), detailEl = $("detail"), detailWrap = $("detailWrap"), seamEl = $("seam");
@@ -3874,7 +3969,10 @@ const gzDrumShade = (id) => `<linearGradient id="${id}sh" x1="0" y1="0" x2="0" y
 /* the instrument's layers, for buildRings; the print's zones are left for gzZones */
 function gzMarkup(key) {
   const id = "gz-" + key + "-", vb = `viewBox="-170 -170 340 340" aria-hidden="true" focusable="false"`;
-  const legend = key === "weekly" ? "of weekly limit" : "of the " + SHORT[key].toLowerCase() + " limit";
+  const legend = key === "claude_gpt" ? "of claude & gpt"
+    : key === "weekly" && activeBackend() === "agy" ? "of gemini weekly"
+    : key === "weekly" ? "of weekly limit"
+    : "of the " + (SHORT[key] || key).toLowerCase() + " limit";
   let ticks = "";
   for (let v = 0; v <= 100; v++) {
     ticks += v % 10 === 0 ? gzTick(v, 119, 137, 3.4, "gz-ink") : v % 5 === 0 ? gzTick(v, 126, 137, 2, "gz-ink") : gzTick(v, 131, 137, 1, "gz-ink");
@@ -4117,6 +4215,7 @@ function gzRest() {
   for (const key of Object.keys(GZN)) {
     const n = GZN[key], btn = $("ring-" + key);
     cancelAnimationFrame(n.raf);
+    if (!btn) { delete GZN[key]; continue; }
     Object.assign(n, { raf: 0, v: GZ.park, vel: 0, lit: NaN });
     gzDraw(key, GZ.park);
     delete btn.dataset.gzflag;
@@ -4354,8 +4453,10 @@ function freshness() {
     text: "holding the reading from " + age + (s.lastError ? " — " + s.lastError.message : "") };
   if (linkBad) return { tone: "hold", hold: true,
     text: "lost the live feed — holding the reading from " + age };
-  /* while Claude Code's status line is what keeps it fresh, say so: no poll is behind it */
-  return { tone: "live", text: "live · updated " + age + (s.source === "statusline" ? " · via Claude Code" : "") };
+  /* while a local session source is what keeps it fresh, say so: no poll is behind it */
+  const via = s.source === "statusline" ? " · via Claude Code"
+    : s.source === "rollout" ? " · via Codex session" : "";
+  return { tone: "live", text: "live · updated " + age + via };
 }
 
 /* ═════════════════════════ render ═════════════════════════ */
@@ -4913,7 +5014,7 @@ function burnNote(fit) {
    and the start of its span, and its axis runs from there whatever the readings cover; it also
    brings how far past now its axis may reach for a projection. */
 function chartSeries(key, proj, src = null) {
-  const h = src ? src.hist : S.hist, idx = HISTORY_KEYS.indexOf(key);
+  const h = src ? src.hist : S.hist, idx = sampleCol(key, h);
   const raw = h && Array.isArray(h.samples) ? h.samples : [];
   /* The cache keeps a count of readings, not an age. An account switched back to after days
      away still holds the last ones it took, and drawn as given they stretch the axis back to
@@ -5351,9 +5452,10 @@ async function saveGraph(span, btn) {
   const note = $("dxnote");
   const say = (t) => { note.textContent = t; if (!S.open) $("live").textContent = t; };
   say("drawing…");
+  const snapBackend = activeBackend();
   let h = null;
   try {
-    const r = await fetch("/api/history?span=" + span[0], { cache: "no-store" });
+    const r = await fetch("/api/history?span=" + span[0] + "&backend=" + encodeURIComponent(snapBackend), { cache: "no-store" });
     h = r.ok ? await r.json() : null;
   } catch (_) { h = null; }
   try {
@@ -5378,7 +5480,10 @@ async function saveGraph(span, btn) {
 
 function graphName(key, span) {
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
-  return "quota-" + SHORT[key].toLowerCase() + "-" + span[1] + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" +
+  const slug = (SHORT[key] || key).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const b = activeBackend();
+  const prefix = b === "claude" ? "" : b + "-";
+  return "quota-" + prefix + slug + "-" + span[1] + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" +
     p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + ".png";
 }
 
@@ -6187,6 +6292,10 @@ function makeFluid(canvas, onDead) {
     },
     resize() { if (resize() && !lost && P) show(); },
     still,
+    dispose() {
+      lost = true;
+      try { const ext = gl.getExtension("WEBGL_lose_context"); if (ext) ext.loseContext(); } catch (_) {}
+    },
   };
 }
 
@@ -6265,6 +6374,33 @@ function startFluids() {
     });
     art.addEventListener("pointerleave", () => { if (FLUIDS[key]) FLUIDS[key].poke(null); });
   }
+}
+
+function rebuildRings() {
+  if (S.open) {
+    S.open = null;
+    detailWrap.classList.remove("open");
+    $("detailOuter").inert = true;
+  }
+  fluidLoop = false;
+  cancelAnimationFrame(fluidRaf);
+  fluidRaf = 0;
+  for (const key of Object.keys(FLUIDS)) {
+    if (FLUIDS[key] && FLUIDS[key].dispose) FLUIDS[key].dispose();
+    delete FLUIDS[key];
+  }
+  fluidsMade = false;
+  for (const key of Object.keys(GZN)) {
+    cancelAnimationFrame(GZN[key].raf);
+    delete GZN[key];
+  }
+  for (const key of Object.keys(gzFace)) delete gzFace[key];
+  for (const key of Object.keys(chartMarkup)) delete chartMarkup[key];
+
+  ORDER = orderFor(activeBackend());
+  buildRings();
+  if (PREFS.fluid && !tuiOn() && !trainOn() && !neuOn() && !paperOn() && !gaugesOn() && !weatherOn()) startFluids();
+  fluidMotion();
 }
 
 /* ═════════════════════════ matrix ═════════════════════════
@@ -6582,20 +6718,42 @@ function makeMatrix(back, front) {
       if (o.act) regs.push({ r0, r1: out.length - 1, c0: 0, c1: w - 1, act: o.act });
     }
 
-    /* the header: the name and plan, the freshness line, and the settings slot */
+    /* the header: the name, backend chips, plan, freshness line, and the settings slot */
     function header() {
       const plan = words($("plan")), tone = $("fresh").dataset.tone || "wait", fresh = words($("freshText"));
       const dotInk = { live: "#72ead0", hold: "#e0a52e", down: "#ff5c6c" }[tone] || MX_INK.dim;
       const textInk = tone === "hold" ? "#ffd27a" : tone === "down" ? "#ff8a96" : MX_INK.text;
       const gearLit = gearEl.getAttribute("aria-expanded") === "true" || document.activeElement === gearEl;
-      const leftW = 5 + (plan ? 2 + cellsOf(plan) : 0);
-      const L = row(true);
+      const curB = activeBackend();
+      const bChips = BACKENDS.map((b) => {
+        const act = "backend:" + b.id, on = b.id === curB, lit = on || hover === act;
+        return { t: "[" + b.short.toUpperCase() + "]", ink: lit ? MX_INK.lit : MX_INK.dim, bold: on ? 1 : 0, act };
+      });
+      const chipsW = bChips.reduce((n, k) => n + cellsOf(k.t), 0) + (bChips.length - 1);
+      const placeChips = (line, rIdx, startC) => {
+        let cc = startC;
+        for (const k of bChips) {
+          regs.push({ r0: rIdx, r1: rIdx, c0: cc, c1: cc + cellsOf(k.t) - 1, act: k.act });
+          cc = put(line, cc, k.t, k.ink, k.bold) + 1;
+        }
+        return cc - 1;
+      };
+      const L = row(true), r0 = out.length - 1;
       let c = put(L, 0, "QUOTA", MX_INK.label, true);
-      if (plan) put(L, c + 2, plan, MX_INK.dim);
-      gear = { r: out.length - 1, c: w - 3 };
+      let chipsInline = false;
+      if (c + 2 + chipsW + 2 + 3 <= w) {
+        c = placeChips(L, r0, c + 2);
+        chipsInline = true;
+      }
+      if (plan && c + 2 + cellsOf(plan) + 2 + 3 <= w) c = put(L, c + 2, plan, MX_INK.dim);
+      gear = { r: r0, c: w - 3 };
       put(L, w - 3, "[≡]", gearLit ? MX_INK.lit : MX_INK.label, gearLit);
       const status = "● " + fresh;
-      if (leftW + 2 + cellsOf(status) + 2 + 3 <= w) {
+      if (!chipsInline) {
+        const Lb = row(true);
+        placeChips(Lb, out.length - 1, 0);
+      }
+      if (c + 2 + cellsOf(status) + 2 + 3 <= w) {
         put(L, w - 5 - cellsOf(status), "●", dotInk);
         put(L, w - 3 - cellsOf(status), fresh, textInk);
       } else {
@@ -7033,6 +7191,7 @@ function makeMatrix(back, front) {
   };
   front.addEventListener("click", (e) => {
     const g = hit(e);
+    if (g && g.act.startsWith("backend:")) selectBackend(g.act.slice(8));
     if (g && g.act.startsWith("toggle:")) $("ring-" + g.act.split(":")[1]).click();
     if (g && g.act.startsWith("graph:")) {
       const b = document.querySelector('#dxspans [data-span="' + g.act.slice(6) + '"]');
@@ -8869,7 +9028,7 @@ function wxLoad() {
    otherwise. The system's reduced-motion setting still stills
    everything, whatever these say.                                    */
 const PREFS_KEY = "ccquota.prefs";
-const PREF_DEFAULTS = { theme: "glass", fluid: true, speed: FLUID.speed, shake: true, sky: true, rain: true,
+const PREF_DEFAULTS = { backend: "", theme: "glass", fluid: true, speed: FLUID.speed, shake: true, sky: true, rain: true,
                         rainAmount: 40, rainSpeed: 1, rain1: "#00ff66", rain2: "#ff3028", scene: true, cost: true, font: "system",
                         clay: "system", boil: true, realTime: true, wxQuality: "auto",
                         wxFps: "auto", wxGpu: "auto" };
@@ -8939,6 +9098,7 @@ function loadPrefs() {
   for (const [k] of COLOURS) if (isHex(saved[k])) p[k] = saved[k].toLowerCase();
   if (FONTS.some(([k]) => k === saved.font)) p.font = saved.font;
   if (THEMES.some(([k]) => k === saved.theme)) p.theme = saved.theme;
+  if (BACKENDS.some((b) => b.id === saved.backend)) p.backend = saved.backend;
   return p;
 }
 let PREFS = loadPrefs();
@@ -8970,6 +9130,11 @@ function buildPrefs() {
       </label>`;
   $("prefsPanel").innerHTML = `
     <div class="ptitle">Settings</div>
+    <div class="psec" role="group" aria-labelledby="ph-backend">
+      <div class="phead" id="ph-backend">Backend</div>
+      <div class="seg" role="radiogroup" aria-labelledby="ph-backend">${BACKENDS.map((b) =>
+        `<label><input type="radio" name="backend" value="${b.id}"><span>${b.short}</span></label>`).join("")}</div>
+    </div>
     <div class="psec" role="group" aria-labelledby="ph-theme">
       <div class="phead" id="ph-theme">Theme</div>
       <div class="picks" role="radiogroup" aria-labelledby="ph-theme">${THEMES.map(([k, label, sample]) =>
@@ -9035,6 +9200,7 @@ function buildPrefs() {
   };
   $("prefsPanel").addEventListener("change", (e) => {
     const t = e.target;
+    if (t.name === "backend" && BACKENDS.some((b) => b.id === t.value)) { selectBackend(t.value); return; }
     if (SWITCHES.some(([k]) => k === t.name)) PREFS[t.name] = t.checked;
     else if (t.name === "speed") PREFS.speed = Number(t.value);
     else if (t.name === "font") PREFS.font = t.value;
@@ -9053,8 +9219,10 @@ function buildPrefs() {
     syncPrefs();
   });
   $("prefsReset").addEventListener("click", () => {
+    const prevB = activeBackend();
     PREFS = { ...PREF_DEFAULTS };
     savePrefs();
+    if (activeBackend() !== prevB) applyBackendChange();
     showPrefs();
     /* the button disables itself once everything is default, which would drop focus to the page */
     $("prefsPanel").querySelector("input").focus();
@@ -9103,9 +9271,34 @@ function buildConsole() {
   });
 }
 
+function syncBackendUI() {
+  const cur = activeBackend();
+  const pick = $("backendPick");
+  if (pick) {
+    pick.querySelectorAll("button[data-backend]").forEach((b) => {
+      const on = b.dataset.backend === cur;
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+  const panel = $("prefsPanel");
+  if (panel) panel.querySelectorAll('input[name="backend"]').forEach((r) => { r.checked = r.value === cur; });
+  const cs = $("costSource");
+  if (cs) cs.textContent = backendMeta(cur).costSource;
+  updateGaugeWord();
+}
+
+function updateGaugeWord() {
+  const plural = ORDER.length > 1;
+  const word = tuiOn() ? (plural ? "bars" : "bar") : gaugesOn() ? (plural ? "dials" : "dial") : (plural ? "rings" : "ring");
+  const el = $("cwGauge");
+  if (el) el.textContent = word + (plural ? " above are the only things that do" : " above is the only thing that does");
+}
+
 /* the controls show what is in force, whoever changed it — this tab, another one, or a reset */
 function syncPrefs() {
   const panel = $("prefsPanel");
+  syncBackendUI();
   panel.querySelectorAll('input[name="theme"]').forEach((r) => { r.checked = r.value === PREFS.theme; });
   for (const [k] of SWITCHES) panel.querySelector(`input[name="${k}"]`).checked = PREFS[k];
   panel.querySelectorAll('input[name="speed"]').forEach((r) => { r.checked = Number(r.value) === PREFS.speed; });
@@ -9182,7 +9375,7 @@ function applyPrefs() {
   boilMotion();
   if (!gaugesOn()) gzRest();
   /* the cost strip points at the gauge above it, which is a bar in the terminal and a dial on the panel */
-  $("cwGauge").textContent = tuiOn() ? "bar" : gaugesOn() ? "dial" : "ring";
+  updateGaugeWord();
   syncPrefs();
 }
 
@@ -9216,7 +9409,9 @@ prefsEl.addEventListener("focusout", (e) => {
 /* changed in another tab: follow it, without writing it back */
 addEventListener("storage", (e) => {
   if (e.key !== PREFS_KEY && e.key !== null) return;   // null: storage was cleared
+  const prevB = activeBackend();
   PREFS = loadPrefs();
+  if (activeBackend() !== prevB) applyBackendChange();
   showPrefs();
 });
 if (REDUCE.addEventListener) REDUCE.addEventListener("change", () => { fluidMotion(); matrixMotion(); trainMotion(); weatherMotion(); boilMotion(); gzMotion(); gzStill(); syncPrefs(); });
@@ -9243,10 +9438,21 @@ function gzEtch(i, where) {
 }
 function renderCost() {
   const c = S.cost;
-  if (!c) { $("costNote").textContent = "waiting for ccusage…"; return; }
+  const gaugeWord = tuiOn() ? (ORDER.length > 1 ? "bars" : "bar")
+    : gaugesOn() ? (ORDER.length > 1 ? "dials" : "dial")
+    : (ORDER.length > 1 ? "rings" : "ring");
+  if (!c) {
+    $("costTotal").textContent = "—";
+    $("costTotal").style.color = "";
+    $("costBar").innerHTML = "";
+    $("costRows").innerHTML = `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">loading…</td></tr>`;
+    $("costNote").textContent = "waiting for ccusage…";
+    return;
+  }
   const ramp = lightGround() ? CRAMP_LIGHT : CRAMP;
   const total = num(c.sevenDayTotal, 0);
   const models = Array.isArray(c.models) ? c.models : [];
+  const unsupported = !!(c.error && c.error.code === "EUNSUPPORTED");
   /* "ccusage reports zero" and "we could not ask ccusage" are different
      claims, and only the first one is a fact about usage. */
   const dead = !!(c.error && !models.length);
@@ -9262,18 +9468,22 @@ function renderCost() {
               : `<span style="width:${p.toFixed(3)}%;background:${ramp[Math.min(i, 4)]}"></span>`;
   }).join("");
 
-  $("costRows").innerHTML = dead
-    ? `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">ccusage could not be read — no accounting to show</td></tr>`
-    : models.length
-      ? models.map((m, i) => {
-          const p = total > 0 ? (num(m.cost, 0) / total) * 100 : 0;
-          return `<tr><td class="mn"><span class="sw"${gz ? "" : ` style="background:${ramp[Math.min(i, 4)]}"`}>${gz ? gzEtch(i, "s") : ""}</span>${esc(shortModel(m.name))}</td>` +
-                 `<td class="r">${money(m.cost)}</td><td class="r" style="color:var(--ink-4)">${p.toFixed(1)}%</td></tr>`;
-        }).join("")
-      : `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">ccusage reports no local usage in the last seven days</td></tr>`;
+  $("costRows").innerHTML = unsupported
+    ? `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">not available for Antigravity — ccusage tracks Claude Code and Codex only</td></tr>`
+    : dead
+      ? `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">ccusage could not be read — no accounting to show</td></tr>`
+      : models.length
+        ? models.map((m, i) => {
+            const p = total > 0 ? (num(m.cost, 0) / total) * 100 : 0;
+            return `<tr><td class="mn"><span class="sw"${gz ? "" : ` style="background:${ramp[Math.min(i, 4)]}"`}>${gz ? gzEtch(i, "s") : ""}</span>${esc(shortModel(m.name))}</td>` +
+                   `<td class="r">${money(m.cost)}</td><td class="r" style="color:var(--ink-4)">${p.toFixed(1)}%</td></tr>`;
+          }).join("")
+        : `<tr><td class="mn" colspan="3" style="color:var(--ink-4)">ccusage reports no local usage in the last seven days</td></tr>`;
 
-  if (c.error) {
-    $("costNote").innerHTML = `<span style="color:var(--cerr, #f0b9c4)">${esc(c.error.code)} — ${esc(c.error.message)}</span> · the quota ${tuiOn() ? "bar" : gaugesOn() ? "dial" : "ring"} above is unaffected.`;
+  if (unsupported) {
+    $("costNote").textContent = c.error.message + " The quota " + gaugeWord + " above " + (ORDER.length > 1 ? "are" : "is") + " unaffected.";
+  } else if (c.error) {
+    $("costNote").innerHTML = `<span style="color:var(--cerr, #f0b9c4)">${esc(c.error.code)} — ${esc(c.error.message)}</span> · the quota ${gaugeWord} above ${ORDER.length > 1 ? "are" : "is"} unaffected.`;
   } else if (c.stale) {
     $("costNote").textContent = "Cached copy while a refresh runs. Recomputed at most every 5 minutes.";
   } else {
@@ -9283,6 +9493,7 @@ function renderCost() {
 }
 
 /* ═════════════════════════ wiring ═════════════════════════ */
+ORDER = orderFor(activeBackend());
 buildRings();
 buildPrefs();
 buildConsole();
@@ -9290,6 +9501,22 @@ buildGraphSpans();
 applyPrefs();   // before the first render, so the first frame is already in the chosen look
 $("detailOuter").inert = true;
 render();
+
+$("backendPick").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-backend]");
+  if (btn) selectBackend(btn.dataset.backend);
+});
+$("backendPick").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+  const btns = [...$("backendPick").querySelectorAll("button[data-backend]")];
+  const cur = btns.findIndex((b) => b.dataset.backend === activeBackend());
+  const next = e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1
+    : (cur + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
+  e.preventDefault();
+  selectBackend(btns[next].dataset.backend);
+  btns[next].focus();
+});
+
 /* Weather's view is asked for, and makes its context, only once the numbers are on screen: the first
    paint with words in it shown (or 1.5 s, where the browser does not report it), the typefaces in,
    then the browser idle (or soon after, where it cannot say) */
@@ -9317,67 +9544,129 @@ function apply(next) {
   render();
 }
 
-/* /api/quota is always a full-shaped 200, so it can beat the stream to
-   the screen; the stream then owns every frame after it. */
-fetch("/api/quota", { cache: "no-store" })
-  .then((r) => r.json())
-  .then((j) => { if (!S.lastFrame) apply(j); })
-  .catch(() => {});
+let es = null, esRetryTimer = 0;
 
-let es = null;
-function connect() {
-  try { es = new EventSource("/api/stream"); }
-  catch (_) { S.link = "down"; render(); return; }
-  es.onopen = () => { S.link = "live"; render(); };
+function fetchQuota(seq) {
+  fetch(apiUrl("/api/quota"), { cache: "no-store" })
+    .then((r) => r.json())
+    .then((j) => { if (seq === S.backendSeq && !S.lastFrame) apply(j); })
+    .catch(() => {});
+}
+
+function connect(seq = S.backendSeq) {
+  clearTimeout(esRetryTimer);
+  esRetryTimer = 0;
+  if (es) { es.close(); es = null; }
+  try { es = new EventSource(apiUrl("/api/stream")); }
+  catch (_) { if (seq === S.backendSeq) { S.link = "down"; render(); } return; }
+  const curEs = es;
+  curEs.onopen = () => { if (seq !== S.backendSeq || es !== curEs) return; S.link = "live"; render(); };
   /* the server's heartbeat: no reading in it, only proof the link is up, so a quiet
      stretch (Claude Code's reports standing in for polls, a backoff) is not a dead feed */
-  es.addEventListener("ping", () => { S.link = "live"; S.lastFrame = Date.now(); });
+  curEs.addEventListener("ping", () => { if (seq !== S.backendSeq || es !== curEs) return; S.link = "live"; S.lastFrame = Date.now(); });
   /* the page HEAD holds, when the server runs from a git checkout: named on connect, and
      again when a new commit (pulled or made there) changes it. Another one is new files on
      disk, so this page reloads into them; the settings live in localStorage and come along. */
-  es.addEventListener("version", (e) => {
+  curEs.addEventListener("version", (e) => {
+    if (seq !== S.backendSeq || es !== curEs) return;
     let page = null;
     try { page = JSON.parse(e.data).page; } catch (_) { return; }
     if (typeof page !== "string" || !page) return;
     if (!S.page) S.page = page;
     else if (page !== S.page) location.reload();
   });
-  es.onmessage = (e) => {
-    if (!e.data) return;                       // pings arrive as their own event, never here
+  curEs.onmessage = (e) => {
+    if (seq !== S.backendSeq || es !== curEs || !e.data) return;
     let parsed = null;
     try { parsed = JSON.parse(e.data); } catch (_) { return; }
     S.link = "live"; S.lastFrame = Date.now();
     apply(parsed);
-    if (!S.histAt || Date.now() - S.histAt > 45000) loadHistory();
+    if (!S.histAt || Date.now() - S.histAt > 45000) loadHistory(seq);
   };
-  es.onerror = () => {
-    S.link = es && es.readyState === 1 ? "live" : "down";
+  curEs.onerror = () => {
+    if (seq !== S.backendSeq || es !== curEs) return;
+    S.link = curEs.readyState === 1 ? "live" : "down";
     render();
-    if (es && es.readyState === 2) setTimeout(connect, 4000);
+    if (curEs.readyState === 2) esRetryTimer = setTimeout(() => { if (seq === S.backendSeq) connect(seq); }, 4000);
   };
 }
-connect();
 
-function loadHistory() {
+function loadHistory(seq = S.backendSeq) {
   S.histAt = Date.now();
-  fetch("/api/history", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+  fetch(apiUrl("/api/history"), { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    if (seq !== S.backendSeq) return;
     if (j && Array.isArray(j.samples)) { S.hist = j; renderCharts(); if (S.open) renderDetail(S.open); }
   }).catch(() => {});
 }
 /* the first /api/cost blocks on a ccusage subprocess for seconds —
    it stays off the critical path of first paint */
-function loadCost() {
+function loadCost(seq = S.backendSeq, force = false) {
   if (!PREFS.cost) return;   // no ccusage run for a strip nobody is showing
-  if (Date.now() - S.costAsked < 1000) return;     // the load's own ask and a switch flipped just after it
+  if (!force && Date.now() - S.costAsked < 1000) return;     // the load's own ask and a switch flipped just after it
   S.costAsked = Date.now();
-  fetch("/api/cost", { cache: "no-store" }).then((r) => r.json()).then((j) => { S.cost = j; renderCost(); })
-    .catch(() => { S.cost = { sevenDayTotal: 0, models: [], stale: true,
-      error: { code: "EFETCH", message: "The cost endpoint could not be reached." } }; renderCost(); });
+  fetch(apiUrl("/api/cost"), { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    if (seq !== S.backendSeq) return;
+    S.cost = j; renderCost();
+  }).catch(() => {
+    if (seq !== S.backendSeq) return;
+    S.cost = { sevenDayTotal: 0, models: [], stale: true,
+      error: { code: "EFETCH", message: "The cost endpoint could not be reached." } }; renderCost();
+  });
 }
-setTimeout(loadHistory, 150);
-setTimeout(loadCost, 700);
-setInterval(loadHistory, 60000);
-setInterval(loadCost, 300000);
+
+function startBackendFeed(immediateCost) {
+  const seq = ++S.backendSeq;
+  S.snap = null;
+  S.hist = null;
+  S.cost = null;
+  S.link = "connecting";
+  S.lastFrame = 0;
+  S.histAt = 0;
+  S.costAsked = 0;
+  S.chartsDirty = true;
+  render();
+  renderCost();
+  fetchQuota(seq);
+  connect(seq);
+  setTimeout(() => { if (seq === S.backendSeq) loadHistory(seq); }, immediateCost ? 50 : 150);
+  setTimeout(() => { if (seq === S.backendSeq) loadCost(seq, true); }, immediateCost ? 80 : 700);
+}
+
+function applyBackendChange() {
+  rebuildRings();
+  syncBackendUI();
+  startBackendFeed(true);
+}
+
+function selectBackend(id) {
+  if (!BACKENDS.some((b) => b.id === id)) return;
+  const changed = activeBackend() !== id;
+  PREFS.backend = id;
+  savePrefs();
+  syncPrefs();
+  if (changed) applyBackendChange();
+}
+
+/* Discover the server's default backend before opening the first SSE stream, so a server started
+   with `--backend agy` never wakes Claude's poller unnecessarily on a fresh browser session. */
+fetch("/api/backends", { cache: "no-store" })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => {
+    if (j && typeof j.default === "string" && BACKENDS.some((b) => b.id === j.default)) {
+      S.defaultBackend = j.default;
+    }
+  })
+  .catch(() => {})
+  .finally(() => {
+    if (S.backendSeq > 0) return;
+    const want = orderFor(activeBackend());
+    if (want.join(",") !== ORDER.join(",")) rebuildRings();
+    syncPrefs();
+    startBackendFeed(false);
+  });
+
+setInterval(() => loadHistory(S.backendSeq), 60000);
+setInterval(() => loadCost(S.backendSeq, false), 300000);
 
 /* 1 Hz: countdowns, the drifting notch and the freshness age. Derived
    from resetsAt on the client — nothing here re-polls anything. */

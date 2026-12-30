@@ -5,6 +5,7 @@ pub mod credentials;
 pub mod fit;
 pub mod paths;
 pub mod poller;
+pub mod providers;
 pub mod server;
 pub mod statusline;
 pub mod types;

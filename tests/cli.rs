@@ -321,3 +321,81 @@ fn watch_piggybacks_on_running_serve_bypassing_proxy_falls_back_when_absent_and_
     }
     assert_eq!(fb.wait().unwrap().code(), Some(0));
 }
+
+#[test]
+fn cli_backend_flag_and_env_select_provider_and_reject_invalid_values() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup_sandbox(tmp.path());
+
+    let fake_agy = tmp.path().join("fake-agy");
+    let reset = chrono::Utc::now() + chrono::Duration::days(3);
+    let payload = serde_json::json!({
+        "status": "SUCCESS",
+        "command": {
+            "name": "usage",
+            "data": {
+                "groups": [
+                    {
+                        "name": "Gemini Models",
+                        "buckets": [{ "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.85, "reset_time": reset.to_rfc3339() }]
+                    },
+                    {
+                        "name": "Claude and GPT models",
+                        "buckets": [{ "id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.60, "reset_time": reset.to_rfc3339() }]
+                    }
+                ]
+            }
+        }
+    });
+    std::fs::write(
+        &fake_agy,
+        format!("#!/bin/sh\ncat <<'EOF'\n{payload}\nEOF\n"),
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&fake_agy).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&fake_agy, perms).unwrap();
+
+    for args in [
+        vec!["json", "--backend", "agy"],
+        vec!["--backend=agy", "json"],
+    ] {
+        let mut cmd = Command::new(ccquota_bin());
+        configure_cmd(&mut cmd, &env);
+        cmd.env("CCQUOTA_AGY_BIN", &fake_agy).args(&args);
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "args={args:?}");
+        let j: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(j["plan"]["subscriptionType"], "antigravity");
+        assert_eq!(j["limits"][1]["percent"], 15.0);
+        assert_eq!(j["limits"][2]["key"], "claude_gpt");
+        assert_eq!(j["limits"][2]["percent"], 40.0);
+    }
+
+    let mut env_cmd = Command::new(ccquota_bin());
+    configure_cmd(&mut env_cmd, &env);
+    env_cmd
+        .env("CCQUOTA_BACKEND", "agy")
+        .env("CCQUOTA_AGY_BIN", &fake_agy)
+        .arg("json");
+    let env_out = env_cmd.output().unwrap();
+    assert_eq!(env_out.status.code(), Some(0));
+    let env_j: Value = serde_json::from_slice(&env_out.stdout).unwrap();
+    assert_eq!(env_j["plan"]["subscriptionType"], "antigravity");
+
+    let mut bad = Command::new(ccquota_bin());
+    configure_cmd(&mut bad, &env);
+    bad.args(["json", "--backend", "unknown-provider"]);
+    let bad_out = bad.output().unwrap();
+    assert_eq!(bad_out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad_out.stderr).contains("unknown backend"));
+
+    let mut missing = Command::new(ccquota_bin());
+    configure_cmd(&mut missing, &env);
+    missing.args(["json", "--backend"]);
+    let missing_out = missing.output().unwrap();
+    assert_eq!(missing_out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing_out.stderr).contains("--backend requires a value"));
+}

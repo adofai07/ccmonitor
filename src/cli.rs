@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
@@ -10,12 +11,15 @@ use futures_util::StreamExt;
 use crate::assets::{resolve_public_dir, AssetSource};
 use crate::cost::CostBridge;
 use crate::fit::HISTORY_CAPACITY;
-use crate::paths::Env;
+use crate::paths::{resolve_binary, Env};
 use crate::poller::{
-    HttpQuotaFetcher, PollerConfig, PollerEvent, QuotaPoller, QuotaSnapshot, DEFAULT_INTERVAL_MS,
+    HttpQuotaFetcher, PollerConfig, PollerEvent, QuotaFetcher, QuotaPoller, QuotaSnapshot,
+    DEFAULT_INTERVAL_MS,
 };
-use crate::server::{self, ServerConfig};
+use crate::providers::{AgyQuotaFetcher, CodexQuotaFetcher};
+use crate::server::{self, BackendRuntime, ServerBackends, ServerConfig};
 use crate::statusline::{ensure_status_line, run_statusline, EnsureResult, StatusLineOutcome};
+use crate::types::Backend;
 use crate::usage::{get_quota, LimitReading, LimitState};
 
 const DEFAULT_PORT: u16 = 8787;
@@ -35,10 +39,18 @@ ccquota — live Claude Code subscription quota
                       (never over a status line of your own)
 
 Options
+  --backend <claude|agy|codex>
+                   select quota backend (default: CCQUOTA_BACKEND or claude); for `serve`,
+                   sets the default backend while all three remain switchable in the UI
   --help           this message
 
 Environment
   PORT                       server port (default 8787, loopback only)
+  CCQUOTA_BACKEND            default backend: claude, agy, or codex (default claude)
+  CCQUOTA_AGY_BIN            path to the Antigravity CLI binary (default `agy` on PATH)
+  CCQUOTA_CODEX_BIN          path to the Codex CLI binary (default `codex` on PATH)
+  CODEX_HOME                 Codex config/sessions directory (default ~/.codex)
+  ANTIGRAVITY_APP_DATA_DIR   Antigravity app data directory (default ~/.gemini/antigravity-cli)
   CLAUDE_CONFIG_DIR          Claude Code's config directory: its .credentials.json, and the
                              settings.json serve sets the status line in (default ~/.claude)
   CCQUOTA_CREDENTIALS_PATH   full path to the credentials file, overrides the above; its
@@ -58,8 +70,20 @@ Environment
 ";
 
 pub fn run(env: Env, args: Vec<String>) -> i32 {
-    let command = args.first().map(String::as_str).unwrap_or("--help");
-    let sub = args.get(1).map(String::as_str);
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        let mut out = io::stdout().lock();
+        let _ = out.write_all(HELP.as_bytes());
+        let _ = out.flush();
+        return 0;
+    }
+
+    let (cli_backend, positional) = match parse_args(&args) {
+        Ok(parsed) => parsed,
+        Err(msg) => return print_failure(&msg),
+    };
+
+    let command = positional.first().map(String::as_str).unwrap_or("--help");
+    let sub = positional.get(1).map(String::as_str);
 
     // Statusline hooks run on every Claude reply; return before building Tokio.
     match command {
@@ -76,6 +100,11 @@ pub fn run(env: Env, args: Vec<String>) -> i32 {
         }
     }
 
+    let backend = match resolve_backend(cli_backend, env.ccquota_backend.as_deref()) {
+        Ok(b) => b,
+        Err(msg) => return print_failure(&msg),
+    };
+
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -86,12 +115,48 @@ pub fn run(env: Env, args: Vec<String>) -> i32 {
 
     rt.block_on(async move {
         match command {
-            "json" => cmd_json(&env).await,
-            "watch" => cmd_watch(&env).await,
-            "serve" => cmd_serve(&env).await,
+            "json" => cmd_json(&env, backend).await,
+            "watch" => cmd_watch(&env, backend).await,
+            "serve" => cmd_serve(&env, backend).await,
             _ => 1,
         }
     })
+}
+
+fn parse_args(args: &[String]) -> Result<(Option<Backend>, Vec<String>), String> {
+    let mut cli_backend: Option<Backend> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--backend" {
+            let Some(val) = args.get(i + 1) else {
+                return Err("--backend requires a value (claude, agy, codex)".to_string());
+            };
+            cli_backend = Some(val.parse::<Backend>()?);
+            i += 2;
+        } else if let Some(val) = arg.strip_prefix("--backend=") {
+            cli_backend = Some(val.parse::<Backend>()?);
+            i += 1;
+        } else {
+            positional.push(arg.clone());
+            i += 1;
+        }
+    }
+    Ok((cli_backend, positional))
+}
+
+fn resolve_backend(
+    cli_backend: Option<Backend>,
+    env_backend: Option<&str>,
+) -> Result<Backend, String> {
+    if let Some(b) = cli_backend {
+        return Ok(b);
+    }
+    if let Some(raw) = env_backend {
+        return raw.parse::<Backend>();
+    }
+    Ok(Backend::Claude)
 }
 
 fn run_statusline_command(env: &Env, sub: Option<&str>) -> i32 {
@@ -121,12 +186,19 @@ fn run_statusline_command(env: &Env, sub: Option<&str>) -> i32 {
     }
 }
 
-async fn cmd_json(env: &Env) -> i32 {
-    let client = match reqwest::Client::builder().build() {
-        Ok(c) => c,
-        Err(err) => return print_failure(&format!("ENET: {err}")),
+async fn cmd_json(env: &Env, backend: Backend) -> i32 {
+    let result = match backend {
+        Backend::Claude => {
+            let client = match reqwest::Client::builder().build() {
+                Ok(c) => c,
+                Err(err) => return print_failure(&format!("ENET: {err}")),
+            };
+            get_quota(&client, env).await
+        }
+        Backend::Agy => AgyQuotaFetcher::new().fetch(env).await,
+        Backend::Codex => CodexQuotaFetcher::new().fetch(env).await,
     };
-    match get_quota(&client, env).await {
+    match result {
         Ok(quota) => match serde_json::to_string_pretty(&quota) {
             Ok(json) => {
                 println!("{json}");
@@ -138,24 +210,31 @@ async fn cmd_json(env: &Env) -> i32 {
     }
 }
 
-async fn cmd_watch(env: &Env) -> i32 {
+async fn cmd_watch(env: &Env, backend: Backend) -> i32 {
     let port = env.port.unwrap_or(DEFAULT_PORT);
     let url = format!("http://127.0.0.1:{port}");
-    if stream_from_loopback(&url).await {
+    if stream_from_loopback(&url, backend).await {
         return 0;
     }
 
-    let client = match reqwest::Client::builder().build() {
-        Ok(c) => c,
-        Err(err) => return print_failure(&format!("ENET: {err}")),
+    let fetcher: Arc<dyn QuotaFetcher> = match backend {
+        Backend::Claude => {
+            let client = match reqwest::Client::builder().build() {
+                Ok(c) => c,
+                Err(err) => return print_failure(&format!("ENET: {err}")),
+            };
+            Arc::new(HttpQuotaFetcher::new(client))
+        }
+        Backend::Agy => Arc::new(AgyQuotaFetcher::new()),
+        Backend::Codex => Arc::new(CodexQuotaFetcher::new()),
     };
-    let fetcher = Arc::new(HttpQuotaFetcher::new(client));
-    let poller = QuotaPoller::new(
+    let poller = QuotaPoller::new_for_backend(
         PollerConfig {
             env: env.clone(),
             interval_ms: env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS),
             capacity: HISTORY_CAPACITY,
         },
+        backend,
         fetcher,
     );
     let mut rx = poller.subscribe();
@@ -188,7 +267,7 @@ async fn cmd_watch(env: &Env) -> i32 {
     }
 }
 
-async fn stream_from_loopback(url: &str) -> bool {
+async fn stream_from_loopback(url: &str, backend: Backend) -> bool {
     let Ok(client) = reqwest::Client::builder()
         .no_proxy()
         .connect_timeout(Duration::from_secs(2))
@@ -197,8 +276,12 @@ async fn stream_from_loopback(url: &str) -> bool {
         return false;
     };
 
+    let stream_url = match backend {
+        Backend::Claude => format!("{url}/api/stream"),
+        other => format!("{url}/api/stream?backend={}", other.as_str()),
+    };
     let Ok(res) = client
-        .get(format!("{url}/api/stream"))
+        .get(stream_url)
         .header(reqwest::header::ACCEPT, "text/event-stream")
         .send()
         .await
@@ -209,7 +292,10 @@ async fn stream_from_loopback(url: &str) -> bool {
         return false;
     }
 
-    println!("following {url} — no second poller started");
+    match backend {
+        Backend::Claude => println!("following {url} — no second poller started"),
+        other => println!("following {url} ({other}) — no second poller started"),
+    }
     let _ = io::stdout().flush();
 
     let mut stream = res.bytes_stream();
@@ -268,7 +354,7 @@ fn parse_sse_snapshot_frame(frame: &str) -> Option<QuotaSnapshot> {
     serde_json::from_str::<QuotaSnapshot>(&data).ok()
 }
 
-async fn cmd_serve(env: &Env) -> i32 {
+async fn cmd_serve(env: &Env, default_backend: Backend) -> i32 {
     let current_exe = resolve_current_exe(env);
     let (public_source, git_root) = match resolve_public_dir(env, &current_exe) {
         Some(dir) => {
@@ -283,16 +369,30 @@ async fn cmd_serve(env: &Env) -> i32 {
         Ok(c) => c,
         Err(err) => return print_failure(&format!("ENET: {err}")),
     };
-    let fetcher = Arc::new(HttpQuotaFetcher::new(client));
-    let poller = Arc::new(QuotaPoller::new(
-        PollerConfig {
-            env: env.clone(),
-            interval_ms: env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS),
-            capacity: HISTORY_CAPACITY,
-        },
-        fetcher,
-    ));
-    let cost = Arc::new(CostBridge::new(resolve_ccusage_bin(env)));
+    let interval_ms = env.ccquota_interval_ms.unwrap_or(DEFAULT_INTERVAL_MS);
+    let ccusage_bin = resolve_binary(env, None, "ccusage");
+
+    let mut runtimes = HashMap::new();
+    for backend in Backend::ALL {
+        let fetcher: Arc<dyn QuotaFetcher> = match backend {
+            Backend::Claude => Arc::new(HttpQuotaFetcher::new(client.clone())),
+            Backend::Agy => Arc::new(AgyQuotaFetcher::new()),
+            Backend::Codex => Arc::new(CodexQuotaFetcher::new()),
+        };
+        let poller = Arc::new(QuotaPoller::new_for_backend(
+            PollerConfig {
+                env: env.clone(),
+                interval_ms,
+                capacity: HISTORY_CAPACITY,
+            },
+            backend,
+            fetcher,
+        ));
+        let cost = Arc::new(CostBridge::for_backend(ccusage_bin.clone(), backend));
+        runtimes.insert(backend, BackendRuntime { poller, cost });
+    }
+    let backends = ServerBackends::new(default_backend, runtimes);
+
     let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|text: &str| {
         println!("{}  {text}", local_clock());
         let _ = io::stdout().flush();
@@ -306,13 +406,14 @@ async fn cmd_serve(env: &Env) -> i32 {
         git_root,
     };
 
-    let handle = match server::serve(cfg, poller, cost, log).await {
+    let handle = match server::serve_multi(cfg, backends, log).await {
         Ok(h) => h,
         Err(err) => return print_failure(&format!("{}: {err}", io_error_code(&err))),
     };
 
     println!("ccquota serving on {}", handle.url);
-    println!("  /api/quota  /api/stream  /api/history  /api/cost  /healthz");
+    println!("  /api/backends  /api/quota  /api/stream  /api/history  /api/cost  /healthz");
+    println!("  backends: claude, agy, codex (default: {default_backend})");
     if handle.following_active {
         let pulls = match handle.following_upstream.as_deref() {
             Some(up) => format!(
@@ -334,32 +435,6 @@ async fn cmd_serve(env: &Env) -> i32 {
     server::wait_for_shutdown_signal().await;
     handle.shutdown().await;
     0
-}
-
-fn resolve_ccusage_bin(env: &Env) -> PathBuf {
-    if env.path_var == std::env::var_os("PATH") {
-        return PathBuf::from("ccusage");
-    }
-    if let Some(ref path_var) = env.path_var {
-        for dir in std::env::split_paths(path_var) {
-            let candidate = dir.join("ccusage");
-            if is_executable_file(&candidate) {
-                return candidate;
-            }
-        }
-    }
-    PathBuf::from("/nonexistent-ccusage-bin")
-}
-
-#[cfg(unix)]
-fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
-}
-
-#[cfg(not(unix))]
-fn is_executable_file(path: &Path) -> bool {
-    path.is_file()
 }
 
 fn resolve_current_exe(env: &Env) -> PathBuf {
